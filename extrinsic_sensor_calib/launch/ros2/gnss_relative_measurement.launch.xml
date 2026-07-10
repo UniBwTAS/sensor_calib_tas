@@ -1,0 +1,16 @@
+<launch>
+  <arg name="name"/>
+  <arg name="fix_topic"/>
+  <arg name="orientation_topic"/>
+  <arg name="board_config_file" default="$(find-pkg-share extrinsic_sensor_calib)/config/board_config.yaml"/>
+  <arg name="gnss_measurements_topic" default="/sensor_calib/gnss_measurements"/>
+  <arg name="use_sim_time" default="false"/>
+
+  <node pkg="gnss_relative_measurement" exec="navsat_to_ins_frame_ros2" name="relative_gnss_measurement_$(var name)" namespace="sensor_calib" output="screen">
+    <param name="fix_topic" value="$(var fix_topic)"/>
+    <param name="orientation_topic" value="$(var orientation_topic)"/>
+    <param name="gnss_measurements_topic" value="$(var gnss_measurements_topic)"/>
+    <param name="board_config_file" value="$(var board_config_file)"/>
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+  </node>
+</launch>

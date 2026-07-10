@@ -1,0 +1,15 @@
+<launch>
+
+  <arg name="name"/>
+  <arg name="fix_topic"/>
+  <arg name="orientation_topic"/>
+
+  <node pkg="gnss_relative_measurement" type="navsat_to_ins_frame" name="relative_gnss_measurement_$(arg name)"
+        ns="sensor_calib" output="screen">
+    <param name="fix_topic" value="$(arg fix_topic)"/>
+    <param name="orientation_topic" value="$(arg orientation_topic)"/>
+    <remap from="~board_config" to="/sensor_calib/board_config/boards"/>
+    <remap from="~gnss_measurements" to="/sensor_calib/gnss_measurements/"/>
+  </node>
+
+</launch>

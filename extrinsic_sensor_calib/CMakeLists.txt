@@ -1,44 +1,167 @@
-cmake_minimum_required(VERSION 2.8.3)
+cmake_minimum_required(VERSION 3.8)
 project(extrinsic_sensor_calib)
 
-add_compile_options(-std=c++17)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(catkin_simple REQUIRED)
-
-catkin_simple()
-
-find_package(Ceres 1.14.0 REQUIRED)
-find_package(OpenCV REQUIRED)
-find_package(Boost COMPONENTS serialization REQUIRED)
-
-include_directories(
-    include
-    ${catkin_INCLUDE_DIRS}
-    ${OpenCV_INCLUDE_DIRS}
-    ${Boost_INCLUDE_DIR}
+set(EXTRINSIC_SENSOR_CALIB_CORE_SOURCES
+    src/extrinsic_sensor_calib/core/board.cpp
+    src/extrinsic_sensor_calib/core/sensor_calib.cpp
+    src/extrinsic_sensor_calib/core/sensors/sensor.cpp
+    src/extrinsic_sensor_calib/core/sensors/image_2d.cpp
+    src/extrinsic_sensor_calib/core/sensors/cartesian_3d.cpp
+    src/extrinsic_sensor_calib/core/sensors/polar_3d.cpp
 )
 
-cs_add_executable(extrinsic_sensor_calib
-    src/extrinsic_sensor_calib/sensor_calib_node.cpp
-    src/extrinsic_sensor_calib/sensor_calib.cpp
-    src/extrinsic_sensor_calib/impl/calibrate.cpp
-    src/extrinsic_sensor_calib/impl/helper.cpp
-    src/extrinsic_sensor_calib/impl/init.cpp
-    src/extrinsic_sensor_calib/impl/input.cpp
-    src/extrinsic_sensor_calib/impl/output.cpp
-    )
-add_dependencies(extrinsic_sensor_calib ${PROJECT_NAME}_gencfg)
+find_package(Ceres REQUIRED)
+find_package(Eigen3 REQUIRED)
+find_package(OpenCV REQUIRED)
+find_package(Boost REQUIRED COMPONENTS serialization)
 
-target_link_libraries(extrinsic_sensor_calib
-    ceres
-    glog
-    lapack
-    blas
-    cxsparse
-    cholmod
-    umfpack
-    ${SUITESPARSE_LIBRARIES}
-    gflags
-    ${OpenCV_LIBRARIES}
-    ${Boost_LIBRARIES}
-    )
+if(DEFINED ENV{ROS_VERSION} AND "$ENV{ROS_VERSION}" STREQUAL "1")
+    find_package(catkin REQUIRED COMPONENTS
+        roscpp
+        dynamic_reconfigure
+        std_srvs
+        std_msgs
+        geometry_msgs
+        sensor_msgs
+        visualization_msgs
+        image_geometry
+        tf2
+        tf2_ros
+        cv_bridge
+        apriltags_msgs
+        sensor_calib_msgs
+        eigen_conversions)
+
+    generate_dynamic_reconfigure_options(cfg/ExtrinsicSensorCalib.cfg)
+
+    catkin_package(
+        LIBRARIES extrinsic_sensor_calib_core extrinsic_sensor_calib_ros1
+        CATKIN_DEPENDS
+            roscpp
+            dynamic_reconfigure
+            std_srvs
+            std_msgs
+            geometry_msgs
+            sensor_msgs
+            visualization_msgs
+            image_geometry
+            tf2
+            tf2_ros
+            cv_bridge
+            apriltags_msgs
+            sensor_calib_msgs
+            eigen_conversions)
+
+    set(EXTRINSIC_SENSOR_CALIB_ROS1_SOURCES
+        src/extrinsic_sensor_calib/ros1/sensor_calib_ros.cpp)
+
+    include_directories(
+        include
+        src
+        ${catkin_INCLUDE_DIRS}
+        ${OpenCV_INCLUDE_DIRS}
+        ${Boost_INCLUDE_DIR}
+        ${EIGEN3_INCLUDE_DIRS})
+
+    add_library(extrinsic_sensor_calib_core ${EXTRINSIC_SENSOR_CALIB_CORE_SOURCES})
+    target_link_libraries(extrinsic_sensor_calib_core
+        ${OpenCV_LIBRARIES}
+        ${CERES_LIBRARIES}
+        ${Boost_LIBRARIES}
+        glog lapack blas cxsparse cholmod umfpack ${SUITESPARSE_LIBRARIES} gflags)
+
+    add_library(extrinsic_sensor_calib_ros1 ${EXTRINSIC_SENSOR_CALIB_ROS1_SOURCES})
+    add_dependencies(extrinsic_sensor_calib_ros1 ${PROJECT_NAME}_gencfg)
+    target_link_libraries(extrinsic_sensor_calib_ros1
+        extrinsic_sensor_calib_core
+        ${catkin_LIBRARIES})
+
+    add_executable(extrinsic_sensor_calib src/extrinsic_sensor_calib/sensor_calib_node_ros1.cpp)
+    target_link_libraries(extrinsic_sensor_calib extrinsic_sensor_calib_ros1)
+
+    install(TARGETS extrinsic_sensor_calib_core extrinsic_sensor_calib_ros1 extrinsic_sensor_calib
+        ARCHIVE DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
+        LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
+        RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})
+
+elseif(DEFINED ENV{ROS_VERSION} AND "$ENV{ROS_VERSION}" STREQUAL "2")
+    find_package(ament_cmake REQUIRED)
+    find_package(rclcpp REQUIRED)
+    find_package(rcl_interfaces REQUIRED)
+    find_package(tf2 REQUIRED)
+    find_package(tf2_ros REQUIRED)
+    find_package(std_msgs REQUIRED)
+    find_package(sensor_msgs REQUIRED)
+    find_package(geometry_msgs REQUIRED)
+    find_package(visualization_msgs REQUIRED)
+    find_package(cv_bridge REQUIRED)
+    find_package(image_geometry REQUIRED)
+    find_package(apriltags_msgs REQUIRED)
+    find_package(sensor_calib_msgs REQUIRED)
+    find_package(ament_index_cpp REQUIRED)
+    find_package(yaml-cpp REQUIRED)
+
+    set(EXTRINSIC_SENSOR_CALIB_ROS2_SOURCES
+        src/extrinsic_sensor_calib/ros2/sensor_calib_ros.cpp)
+
+    add_library(extrinsic_sensor_calib_core SHARED ${EXTRINSIC_SENSOR_CALIB_CORE_SOURCES})
+    target_include_directories(extrinsic_sensor_calib_core PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${EIGEN3_INCLUDE_DIRS})
+    target_link_libraries(extrinsic_sensor_calib_core
+        ${OpenCV_LIBRARIES}
+        Ceres::ceres
+        Boost::serialization)
+
+    add_library(extrinsic_sensor_calib_ros2 SHARED ${EXTRINSIC_SENSOR_CALIB_ROS2_SOURCES})
+    target_include_directories(extrinsic_sensor_calib_ros2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(extrinsic_sensor_calib_ros2
+        extrinsic_sensor_calib_core
+        yaml-cpp)
+    ament_target_dependencies(extrinsic_sensor_calib_ros2
+        rclcpp
+        rcl_interfaces
+        tf2
+        tf2_ros
+        std_msgs
+        sensor_msgs
+        geometry_msgs
+        visualization_msgs
+        cv_bridge
+        image_geometry
+        apriltags_msgs
+        sensor_calib_msgs
+        ament_index_cpp)
+
+    add_executable(extrinsic_sensor_calib_node_ros2 src/extrinsic_sensor_calib/sensor_calib_node_ros2.cpp)
+    target_link_libraries(extrinsic_sensor_calib_node_ros2 extrinsic_sensor_calib_ros2)
+    ament_target_dependencies(extrinsic_sensor_calib_node_ros2 rclcpp)
+
+    set_target_properties(extrinsic_sensor_calib_node_ros2 PROPERTIES
+        INSTALL_RPATH "\$ORIGIN/../"
+        BUILD_WITH_INSTALL_RPATH TRUE)
+
+    install(TARGETS extrinsic_sensor_calib_core extrinsic_sensor_calib_ros2
+        LIBRARY DESTINATION lib
+        ARCHIVE DESTINATION lib
+        RUNTIME DESTINATION bin)
+
+    install(TARGETS extrinsic_sensor_calib_node_ros2
+        DESTINATION lib/${PROJECT_NAME})
+
+    install(DIRECTORY
+        config
+        launch
+        DESTINATION share/${PROJECT_NAME})
+
+    install(DIRECTORY
+        ../demo
+        DESTINATION share/${PROJECT_NAME})
+
+    ament_package()
+else()
+    message(FATAL_ERROR "ROS_VERSION not set to 1 or 2. Please source a ROS environment first.")
+endif()

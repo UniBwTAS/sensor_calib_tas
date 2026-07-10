@@ -1,0 +1,5 @@
+reference_frame: ""
+lidars: []
+cameras: []
+radars: []
+gnss: []

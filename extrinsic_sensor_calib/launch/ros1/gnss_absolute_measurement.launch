@@ -1,0 +1,15 @@
+<launch>
+
+  <arg name="frame_id" default="local_utm"/>
+  <!-- Subtracted from the GNSS altitudes to output orthometric instead of ellipsoidal heights -->
+  <arg name="geoid_height" default="0.0"/>
+
+  <node pkg="gnss_relative_measurement" type="navsat_to_local_utm" name="absolute_gnss_measurement"
+        ns="sensor_calib" output="screen">
+    <param name="frame_id" value="$(arg frame_id)"/>
+    <param name="geoid_height" value="$(arg geoid_height)"/>
+    <remap from="~board_config" to="/sensor_calib/board_config/boards"/>
+    <remap from="~gnss_measurements" to="/sensor_calib/gnss_measurements"/>
+  </node>
+
+</launch>

@@ -5,10 +5,11 @@ Panels:
     Property Tree Widget:
       Expanded:
         - /TF1/Frames1
-        - /Front Camera1/Visibility1
         - /LiDAR Velodyne VLS1281
-      Splitter Ratio: 0.652466356754303
-    Tree Height: 334
+        - /Calibration Debug Markers1/Status1
+        - /Calibration Debug Markers1/Namespaces1
+      Splitter Ratio: 0.8389830589294434
+    Tree Height: 343
   - Class: rviz/Views
     Expanded:
       - /Current View1
@@ -18,7 +19,10 @@ Panels:
     Experimental: false
     Name: Time
     SyncMode: 0
-    SyncSource: 128 Segmented Plane
+    SyncSource: Front Camera
+  - Class: rosbag_panel/RosbagPanel
+    LastOpenedDirectory: ""
+    Name: RosbagPanel
 Preferences:
   PromptSaveOnExit: true
 Toolbars:
@@ -27,10 +31,10 @@ Visualization Manager:
   Class: ""
   Displays:
     - Alpha: 0.5
-      Cell Size: 1
+      Cell Size: 5
       Class: rviz/Grid
       Color: 160; 160; 164
-      Enabled: false
+      Enabled: true
       Line Style:
         Line Width: 0.029999999329447746
         Value: Lines
@@ -41,23 +45,69 @@ Visualization Manager:
         Y: 0
         Z: -0.6399999856948853
       Plane: XY
-      Plane Cell Count: 20
+      Plane Cell Count: 10
       Reference Frame: base_link
-      Value: false
+      Value: true
     - Class: rviz/TF
       Enabled: true
       Frame Timeout: 15
       Frames:
         All Enabled: false
         base_link:
-          Value: true
+          Value: false
         base_link_ground:
           Value: false
-        hole_board:
+        hole_board_000:
           Value: false
-        hole_board_sensor/lidar/vls128_roof:
+        hole_board_001:
           Value: false
-        odom:
+        hole_board_002:
+          Value: false
+        hole_board_003:
+          Value: true
+        hole_board_004:
+          Value: false
+        hole_board_005:
+          Value: false
+        hole_board_006:
+          Value: false
+        hole_board_007:
+          Value: false
+        hole_board_008:
+          Value: false
+        hole_board_009:
+          Value: true
+        hole_board_010:
+          Value: false
+        hole_board_011:
+          Value: false
+        hole_board_012:
+          Value: false
+        hole_board_013:
+          Value: false
+        hole_board_014:
+          Value: false
+        hole_board_015:
+          Value: false
+        hole_board_016:
+          Value: false
+        hole_board_017:
+          Value: false
+        hole_board_018:
+          Value: true
+        hole_board_019:
+          Value: false
+        hole_board_020:
+          Value: true
+        hole_board_021:
+          Value: false
+        hole_board_022:
+          Value: false
+        hole_board_023:
+          Value: true
+        hole_board_024:
+          Value: false
+        hole_board_025:
           Value: false
         sensor/camera/marveye/left:
           Value: false
@@ -93,22 +143,26 @@ Visualization Manager:
           Value: false
         sensor/camera/surround/back/world:
           Value: false
+        sensor/camera/surround/back_calibrated:
+          Value: false
         sensor/camera/surround/front:
-          Value: true
+          Value: false
         sensor/camera/surround/front/world:
           Value: false
         sensor/camera/surround/front_calibrated:
-          Value: true
+          Value: false
         sensor/camera/surround/left:
           Value: false
         sensor/camera/surround/left/world:
           Value: false
+        sensor/camera/surround/left_calibrated:
+          Value: false
         sensor/camera/surround/right:
-          Value: true
+          Value: false
         sensor/camera/surround/right/world:
           Value: false
         sensor/camera/surround/right_calibrated:
-          Value: true
+          Value: false
         sensor/camera/windshield/nir:
           Value: false
         sensor/camera/windshield/nir/world:
@@ -119,6 +173,8 @@ Visualization Manager:
           Value: false
         sensor/ins/oxts:
           Value: false
+        sensor/ins/oxts_calibrated:
+          Value: false
         sensor/lidar/hdl64_roof:
           Value: false
         sensor/lidar/hdl64_roof/rotating_head:
@@ -128,25 +184,33 @@ Visualization Manager:
         sensor/lidar/os32_right/os_sensor:
           Value: false
         sensor/lidar/vls128_roof:
-          Value: true
+          Value: false
         sensor/odometry/base:
           Value: false
         sensor/radar/umrr/21:
           Value: false
+        sensor/radar/umrr/21_calibrated:
+          Value: false
         sensor/radar/umrr/31:
           Value: false
+        sensor/radar/umrr/31_calibrated:
+          Value: false
         sensor/radar/umrr/32:
-          Value: true
+          Value: false
         sensor/radar/umrr/32_calibrated:
-          Value: true
+          Value: false
         sensor/radar/umrr/33:
+          Value: false
+        sensor/radar/umrr/33_calibrated:
           Value: false
         sensor/radar/umrr/34:
           Value: false
+        sensor/radar/umrr/34_calibrated:
+          Value: false
         sensor/radar/umrr/35:
-          Value: true
+          Value: false
         sensor/radar/umrr/35_calibrated:
-          Value: true
+          Value: false
         utm:
           Value: false
         utm_fix:
@@ -157,36 +221,12 @@ Visualization Manager:
           Value: false
         vehicle/rear_axis:
           Value: false
-        vehicle/wheel/front_left:
-          Value: false
-        vehicle/wheel/front_left/air_suspension:
-          Value: false
-        vehicle/wheel/front_left/steer:
-          Value: false
-        vehicle/wheel/front_right:
-          Value: false
-        vehicle/wheel/front_right/air_suspension:
-          Value: false
-        vehicle/wheel/front_right/steer:
-          Value: false
-        vehicle/wheel/rear_left:
-          Value: false
-        vehicle/wheel/rear_left/air_suspension:
-          Value: false
-        vehicle/wheel/rear_left/steer:
-          Value: false
-        vehicle/wheel/rear_right:
-          Value: false
-        vehicle/wheel/rear_right/air_suspension:
-          Value: false
-        vehicle/wheel/rear_right/steer:
-          Value: false
       Marker Alpha: 1
       Marker Scale: 5
       Name: TF
       Show Arrows: false
       Show Axes: true
-      Show Names: true
+      Show Names: false
       Tree:
         base_link:
           base_link_ground:
@@ -195,45 +235,80 @@ Visualization Manager:
             sensor/camera/roof/ir:
               {}
           sensor/ins/oxts:
-            utm_fix:
-              utm:
-                {}
+            {}
           sensor/lidar/hdl64_roof:
             sensor/lidar/hdl64_roof/rotating_head:
               {}
           sensor/lidar/vls128_roof:
-            hole_board_sensor/lidar/vls128_roof:
+            hole_board_000:
+              {}
+            hole_board_001:
+              {}
+            hole_board_002:
+              {}
+            hole_board_003:
+              {}
+            hole_board_004:
+              {}
+            hole_board_005:
+              {}
+            hole_board_006:
+              {}
+            hole_board_007:
+              {}
+            hole_board_008:
+              {}
+            hole_board_009:
+              {}
+            hole_board_010:
+              {}
+            hole_board_011:
+              {}
+            hole_board_012:
+              {}
+            hole_board_013:
+              {}
+            hole_board_014:
+              {}
+            hole_board_015:
+              {}
+            hole_board_016:
+              {}
+            hole_board_017:
+              {}
+            hole_board_018:
+              {}
+            hole_board_019:
+              {}
+            hole_board_020:
+              {}
+            hole_board_021:
+              {}
+            hole_board_022:
+              {}
+            hole_board_023:
+              {}
+            hole_board_024:
+              {}
+            hole_board_025:
               {}
             sensor/camera/marveye/rotation_point:
-              sensor/camera/marveye/rotating_head:
-                sensor/camera/marveye/left/world:
-                  sensor/camera/marveye/left:
-                    {}
-                sensor/camera/marveye/nir_left/world:
-                  sensor/camera/marveye/nir_left:
-                    {}
-                sensor/camera/marveye/nir_right/world:
-                  sensor/camera/marveye/nir_right:
-                    {}
-                sensor/camera/marveye/right/world:
-                  sensor/camera/marveye/right:
-                    {}
-                sensor/camera/marveye/tele/mirror:
-                  sensor/camera/marveye/tele/world:
-                    sensor/camera/marveye/tele:
-                      {}
+              {}
             sensor/camera/surround/back/world:
               sensor/camera/surround/back:
                 {}
+            sensor/camera/surround/back_calibrated:
+              {}
             sensor/camera/surround/front/world:
               sensor/camera/surround/front:
-                hole_board:
-                  {}
+                {}
             sensor/camera/surround/front_calibrated:
               {}
             sensor/camera/surround/left/world:
               sensor/camera/surround/left:
                 {}
+            sensor/camera/surround/left_calibrated:
+              {}
             sensor/camera/surround/right/world:
               sensor/camera/surround/right:
                 {}
@@ -245,11 +320,21 @@ Visualization Manager:
             sensor/camera/windshield/vis/world:
               sensor/camera/windshield/vis:
                 {}
+            sensor/ins/oxts_calibrated:
+              {}
             sensor/lidar/os32_left/os_sensor:
               {}
             sensor/lidar/os32_right/os_sensor:
               {}
+            sensor/radar/umrr/21_calibrated:
+              {}
+            sensor/radar/umrr/31_calibrated:
+              {}
             sensor/radar/umrr/32_calibrated:
+              {}
+            sensor/radar/umrr/33_calibrated:
+              {}
+            sensor/radar/umrr/34_calibrated:
               {}
             sensor/radar/umrr/35_calibrated:
               {}
@@ -272,24 +357,7 @@ Visualization Manager:
           vehicle/chassis:
             {}
           vehicle/rear_axis:
-            odom:
-              {}
-          vehicle/wheel/front_left/air_suspension:
-            vehicle/wheel/front_left/steer:
-              vehicle/wheel/front_left:
-                {}
-          vehicle/wheel/front_right/air_suspension:
-            vehicle/wheel/front_right/steer:
-              vehicle/wheel/front_right:
-                {}
-          vehicle/wheel/rear_left/air_suspension:
-            vehicle/wheel/rear_left/steer:
-              vehicle/wheel/rear_left:
-                {}
-          vehicle/wheel/rear_right/air_suspension:
-            vehicle/wheel/rear_right/steer:
-              vehicle/wheel/rear_right:
-                {}
+            {}
       Update Interval: 0
       Value: true
     - Class: rviz/Camera
@@ -304,6 +372,7 @@ Visualization Manager:
       Value: true
       Visibility:
         Calibration Debug Markers: true
+        GNSS Antenna Positions: true
         Grid: true
         LiDAR Velodyne VLS128:
           128 Cluster: true
@@ -315,6 +384,7 @@ Visualization Manager:
           Value: false
         Radar Doppler Simulator Detections: false
         Radar Input: true
+        RobotModel: true
         TF: false
         Value: true
       Zoom Factor: 1.2000000476837158
@@ -373,7 +443,7 @@ Visualization Manager:
           Color Transformer: FlatColor
           Continuous Transform: false
           Decay Time: 0
-          Enabled: false
+          Enabled: true
           Filter range:
             Channel Name: sem_label
             Invert Filter: false
@@ -395,11 +465,11 @@ Visualization Manager:
           Size (Pixels): 3
           Size (m): 0.009999999776482582
           Style: Points
-          Topic: /sensor_calib/hole_pattern_detector_vls128/velodyne_xyz_filtered
+          Topic: /sensor_calib/hole_pattern_detector_vls128/pointcloud_xyz_filtered
           Unreliable: false
           Use Fixed Frame: true
           Use rainbow: true
-          Value: false
+          Value: true
         - Alpha: 1
           Autocompute Intensity Bounds: true
           Autocompute Value Bounds:
@@ -445,7 +515,7 @@ Visualization Manager:
           Marker Topic: /sensor_calib/hole_pattern_detector_vls128/debug_markers
           Name: 128 Cluster
           Namespaces:
-            bounding_box: true
+            {}
           Queue Size: 100
           Value: true
         - Alpha: 1
@@ -493,7 +563,7 @@ Visualization Manager:
           Marker Topic: /sensor_calib/hole_pattern_detector_vls128/detection_markers
           Name: 128 Detections
           Namespaces:
-            reference_points: true
+            {}
           Queue Size: 100
           Value: true
       Enabled: true
@@ -511,21 +581,299 @@ Visualization Manager:
       Marker Topic: /sensor_calib/doppler_simulator_detector_umrr/detection_markers
       Name: Radar Doppler Simulator Detections
       Namespaces:
-        doppler_simulator_sensor/radar/umrr/32: true
-        doppler_simulator_sensor/radar/umrr/35: true
+        {}
       Queue Size: 100
       Value: true
     - Class: rviz/Marker
       Enabled: true
-      Marker Topic: /sensor_calib/extrinsic_sensor_calib/debug_markers
+      Marker Topic: /sensor_calib/relative_gnss_measurement_oxts/antenna_markers
+      Name: GNSS Antenna Positions
+      Namespaces:
+        {}
+      Queue Size: 100
+      Value: true
+    - Class: rviz/MarkerArray
+      Enabled: true
+      Marker Topic: /sensor_calib/extrinsic_sensor_calib/debug_markers_array
       Name: Calibration Debug Markers
       Namespaces:
         {}
       Queue Size: 100
       Value: true
+    - Alpha: 1
+      Class: rviz/RobotModel
+      Collision Enabled: false
+      Enabled: true
+      Links:
+        All Links Enabled: true
+        Expand Joint Details: false
+        Expand Link Details: false
+        Expand Tree: false
+        Link Tree Style: Links in Alphabetic Order
+        base_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        base_link_ground:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/camera/marveye/left:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/camera/marveye/left/world:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/camera/marveye/nir_left:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/camera/marveye/nir_left/world:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/camera/marveye/nir_right:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/camera/marveye/nir_right/world:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/camera/marveye/right:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/camera/marveye/right/world:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/camera/marveye/rotating_head:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/camera/marveye/rotation_point:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/camera/marveye/tele:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/camera/marveye/tele/mirror:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/camera/marveye/tele/world:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/camera/roof/ir:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/camera/roof/ir/world:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/camera/surround/back:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/camera/surround/back/world:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/camera/surround/front:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/camera/surround/front/world:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/camera/surround/left:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/camera/surround/left/world:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/camera/surround/right:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/camera/surround/right/world:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/camera/windshield/nir:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/camera/windshield/nir/world:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/camera/windshield/vis:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/camera/windshield/vis/world:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/ins/oxts:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/lidar/hdl64_roof:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/lidar/hdl64_roof/rotating_head:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/lidar/os32_left/os_sensor:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/lidar/os32_right/os_sensor:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/lidar/vls128_roof:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/odometry/base:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        sensor/radar/umrr/21:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/radar/umrr/31:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/radar/umrr/32:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/radar/umrr/33:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/radar/umrr/34:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor/radar/umrr/35:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        vehicle/center_of_gravity:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        vehicle/chassis:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        vehicle/rear_axis:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        vehicle/wheel/front_left:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        vehicle/wheel/front_left/air_suspension:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        vehicle/wheel/front_left/steer:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        vehicle/wheel/front_right:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        vehicle/wheel/front_right/air_suspension:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        vehicle/wheel/front_right/steer:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        vehicle/wheel/rear_left:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        vehicle/wheel/rear_left/air_suspension:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        vehicle/wheel/rear_left/steer:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        vehicle/wheel/rear_right:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        vehicle/wheel/rear_right/air_suspension:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        vehicle/wheel/rear_right/steer:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+      Name: RobotModel
+      Robot Description: robot_description
+      TF Prefix: ""
+      Update Interval: 0
+      Value: true
+      Visual Enabled: true
   Enabled: true
   Global Options:
-    Background Color: 136; 138; 133
+    Background Color: 255; 255; 255
     Default Light: true
     Fixed Frame: base_link
     Frame Rate: 30
@@ -551,7 +899,7 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz/ThirdPersonFollower
-      Distance: 12.668100357055664
+      Distance: 15.735193252563477
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
@@ -559,17 +907,17 @@ Visualization Manager:
         Value: false
       Field of View: 0.7853981852531433
       Focal Point:
-        X: 0.9149374961853027
-        Y: -1.3039677143096924
-        Z: 0
+        X: -1.1247844696044922
+        Y: -0.4303242564201355
+        Z: 9.5367431640625e-07
       Focal Shape Fixed Size: true
       Focal Shape Size: 0.05000000074505806
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: 0.8997971415519714
+      Pitch: 0.4803984761238098
       Target Frame: base_link
-      Yaw: 3.066850423812866
+      Yaw: 3.1053974628448486
     Saved: ~
 Window Geometry:
   Displays:
@@ -578,12 +926,14 @@ Window Geometry:
     collapsed: false
   Height: 1135
   Hide Left Dock: false
-  Hide Right Dock: true
-  QMainWindow State: 000000ff00000000fd0000000400000000000002df000003b5fc0200000014fb0000001200530065006c0065006300740069006f006e00000001e10000009b0000000000000000fb0000001e0054006f006f006c002000500072006f007000650072007400690065007302000001ed000001df00000185000000a3fb000000120056006900650077007300200054006f006f02000001df000002110000018500000122fb000000200054006f006f006c002000500072006f0070006500720074006900650073003203000002880000011d000002210000017afb000000080052005400440042000000003d0000006e0000000000000000fb000000160052005400440042002000530074007200650061006d0000000044000000e10000000000000000fb000000100044006900730070006c00610079007301000000440000019b000000fd01000003fb0000002000730065006c0065006300740069006f006e00200062007500660066006500720200000138000000aa0000023a00000294fb00000014005700690064006500530074006500720065006f02000000e6000000d2000003ee0000030bfb0000000c004b0069006e0065006300740200000186000001060000030c00000261fb0000001800460072006f006e0074002000430061006d00650072006101000001e0000002190000002201000003fb000000240049006d0061006700650020004d0061007200760045007900650020004c0065006600740100000384000000990000000000000000fb0000000a0049006d0061006700650000000360000000bd0000000000000000fb0000001800430072006f006e006f007300200049006d00610067006500000003800000009d0000000000000000fb0000000800480065006c0070000000037d000000bb0000000000000000fb0000000a0049006d0061006700650100000235000000790000000000000000fb0000000c00430061006d0065007200610100000337000000e60000000000000000fb0000003e00430061006d0065007200610020004d006100720056004500790065002000720069006700680074002000630061006c00690062007200610074006500640100000338000000e50000000000000000fb000000160052006f007300620061006700500061006e0065006c0000000378000000a50000000000000000fb0000000c00430061006d0065007200610000000347000000d600000000000000000000000100000177000003b5fc0200000003fb0000001e0054006f006f006c002000500072006f00700065007200740069006500730100000041000000780000000000000000fb0000000a005600690065007700730000000044000003b5000000d301000003fb0000001200530065006c0065006300740069006f006e010000025a000000b200000000000000000000000200000490000000a9fc0100000001fb0000000a00560069006500770073030000004e00000080000002e10000019700000003000007800000004efc0100000002fb0000000800540069006d0065010000000000000780000002ad01000003fb0000000800540069006d00650100000000000004500000000000000000000004a0000003b500000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000
+  Hide Right Dock: false
+  QMainWindow State: 000000ff00000000fd00000004000000000000022500000428fc0200000016fb0000001200530065006c0065006300740069006f006e00000001e10000009b0000000000000000fb0000001e0054006f006f006c002000500072006f007000650072007400690065007302000001ed000001df00000185000000a3fb000000120056006900650077007300200054006f006f02000001df000002110000018500000122fb000000200054006f006f006c002000500072006f0070006500720074006900650073003203000002880000011d000002210000017afb000000080052005400440042000000003d0000006e0000000000000000fb000000160052005400440042002000530074007200650061006d0000000044000000e10000000000000000fb000000100044006900730070006c0061007900730100000044000001a4000000fd01000003fb0000002000730065006c0065006300740069006f006e00200062007500660066006500720200000138000000aa0000023a00000294fb00000014005700690064006500530074006500720065006f02000000e6000000d2000003ee0000030bfb0000000c004b0069006e0065006300740200000186000001060000030c00000261fb0000001800460072006f006e0074002000430061006d00650072006101000001e9000002830000002201000003fb0000000a00560069006500770073000000030d0000015f000000d301000003fb000000240049006d0061006700650020004d0061007200760045007900650020004c0065006600740100000384000000990000000000000000fb0000000a0049006d0061006700650000000360000000bd0000000000000000fb0000001800430072006f006e006f007300200049006d00610067006500000003800000009d0000000000000000fb0000000800480065006c0070000000037d000000bb0000000000000000fb0000000a0049006d0061006700650100000235000000790000000000000000fb0000000c00430061006d0065007200610100000337000000e60000000000000000fb0000003e00430061006d0065007200610020004d006100720056004500790065002000720069006700680074002000630061006c00690062007200610074006500640100000338000000e50000000000000000fb000000160052006f007300620061006700500061006e0065006c0000000378000000a50000008b01000003fb0000000c00430061006d0065007200610000000347000000d60000000000000000fb000000160052006f007300620061006700500061006e0065006c0100000354000000a50000000000000000000000010000017700000404fc0200000002fb0000001e0054006f006f006c002000500072006f00700065007200740069006500730100000041000000780000000000000000fb0000001200530065006c0065006300740069006f006e010000025a000000b200000000000000000000000200000490000000a9fc0100000001fb0000000a00560069006500770073030000004e00000080000002e10000019700000003000007800000004efc0100000002fb0000000800540069006d0065000000000000000780000004a601000003fb0000000800540069006d006501000000000000045000000000000000000000055a0000042800000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000
+  RosbagPanel:
+    collapsed: false
   Time:
     collapsed: false
   Views:
-    collapsed: true
+    collapsed: false
   Width: 1920
   X: 1920
   Y: 0

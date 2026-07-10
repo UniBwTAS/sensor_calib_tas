@@ -1,4 +1,6 @@
 string from_frame
 string to_frame
-bool optimize_translation
+bool optimize_translation_x
+bool optimize_translation_y
+bool optimize_translation_z
 bool optimize_rotation

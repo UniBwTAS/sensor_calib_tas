@@ -1,0 +1,21 @@
+<launch>
+
+  <!-- Load board config -->
+  <rosparam command="load" file="$(find extrinsic_sensor_calib)/config/board_config.yaml" ns="sensor_calib/board_config"/>
+
+  <!-- Calibration Node -->
+  <node pkg="extrinsic_sensor_calib" type="extrinsic_sensor_calib" name="extrinsic_sensor_calib" ns="sensor_calib" output="screen">
+    <remap from="~board_config/boards" to="/sensor_calib/board_config/boards"/>
+    <rosparam>
+      lidars: []
+      cameras: []
+      radars: []
+      gnss: []
+    </rosparam>
+  </node>
+
+  <!-- Visualization -->
+  <node type="rviz" name="rviz" pkg="rviz" args="-d $(find extrinsic_sensor_calib)/config/extrinsic_sensor_calib.rviz" ns="sensor_calib" respawn="true"/>
+  <node type="rqt_gui" name="rqt_gui" pkg="rqt_gui" args="--perspective-file $(find extrinsic_sensor_calib)/config/extrinsic_sensor_calib.perspective" ns="sensor_calib" respawn="true"/>
+
+</launch>

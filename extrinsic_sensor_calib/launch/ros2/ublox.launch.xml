@@ -1,0 +1,22 @@
+<launch>
+  <arg name="host"/>
+  <arg name="port"/>
+  <arg name="rtcm_topic"/>
+  <arg name="rosbag" default="false"/>
+
+  <!-- ethernet bridge: raw UBX on bus_to_host (parser input), RTCM on host_to_bus; frame propagates into the NavSatFix -->
+  <node pkg="ethernet_bridge" exec="universal" name="ethernet_bridge" namespace="bus/antenna_$(var port)/eth_ubx" unless="$(var rosbag)">
+    <param name="ethernet_protocol" value="tcp"/>
+    <param name="ethernet_peerAddress" value="$(var host)"/>
+    <param name="ethernet_dnsFollow" value="true"/>
+    <param name="ethernet_peerPort" value="$(var port)"/>
+    <param name="frame" value="sensor_calib/antenna_$(var port)"/>
+    <remap from="host_to_bus" to="$(var rtcm_topic)"/>
+  </node>
+
+  <!-- ublox_driver parser: decode the raw UBX into a NavSatFix -->
+  <node pkg="ublox_driver" exec="parser" name="ublox_parser" namespace="sensor/gnss/antenna_$(var port)" output="screen">
+    <param name="topic_busToHost" value="/bus/antenna_$(var port)/eth_ubx/bus_to_host"/>
+    <param name="topic_hpposllh" value="/sensor_calib/gnss_measurements/antenna_$(var port)"/>
+  </node>
+</launch>

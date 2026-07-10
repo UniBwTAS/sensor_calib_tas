@@ -1,0 +1,29 @@
+<launch>
+  <arg name="name"/>
+  <arg name="topic"/>
+  <arg name="min_x"/>
+  <arg name="max_x"/>
+  <arg name="min_y"/>
+  <arg name="max_y"/>
+  <arg name="min_z"/>
+  <arg name="max_z"/>
+  <arg name="crop_in_base_link" default="false"/>
+  <arg name="max_num_input_points" default="0"/>
+  <arg name="board_config_file" default="$(find-pkg-share extrinsic_sensor_calib)/config/board_config.yaml"/>
+  <arg name="use_sim_time" default="false"/>
+
+  <node pkg="lidar_reference_point_detection" exec="hole_pattern_detector_ros2" name="hole_pattern_detector_$(var name)" namespace="sensor_calib" output="screen">
+    <remap from="point_cloud" to="$(var topic)"/>
+    <remap from="gnss_measurements" to="/sensor_calib/relative_gnss_measurement_oxts/positions"/>
+    <param name="board_config_file" value="$(var board_config_file)"/>
+    <param name="crop_in_base_link" value="$(var crop_in_base_link)"/>
+    <param name="max_num_input_points" value="$(var max_num_input_points)"/>
+    <param name="min_x" value="$(var min_x)"/>
+    <param name="max_x" value="$(var max_x)"/>
+    <param name="min_y" value="$(var min_y)"/>
+    <param name="max_y" value="$(var max_y)"/>
+    <param name="min_z" value="$(var min_z)"/>
+    <param name="max_z" value="$(var max_z)"/>
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+  </node>
+</launch>

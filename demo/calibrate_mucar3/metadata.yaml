@@ -1,0 +1,82 @@
+rosbag2_bagfile_information:
+  compression_format: ''
+  compression_mode: ''
+  custom_data: {}
+  duration:
+    nanoseconds: 4981771251
+  files:
+  - duration:
+      nanoseconds: 4981771251
+    message_count: 1974
+    path: calibrate_mucar3.db3
+    starting_time:
+      nanoseconds_since_epoch: 1741966809003622802
+  message_count: 1974
+  relative_file_paths:
+  - calibrate_mucar3.db3
+  ros_distro: rosbags
+  starting_time:
+    nanoseconds_since_epoch: 1741966809003622802
+  storage_identifier: sqlite3
+  topics_with_message_count:
+  - message_count: 49
+    topic_metadata:
+      name: /sensor/camera/surround/right/camera_info
+      offered_qos_profiles: ''
+      serialization_format: cdr
+      type: sensor_msgs/msg/CameraInfo
+      type_description_hash: RIHS01_b303399feda782bcc44e57b8eec9baaa9e0e5a7cd4a89fee8cffe588d6dc93ed
+  - message_count: 51
+    topic_metadata:
+      name: /sensor/camera/surround/front/camera_info
+      offered_qos_profiles: ''
+      serialization_format: cdr
+      type: sensor_msgs/msg/CameraInfo
+      type_description_hash: RIHS01_b303399feda782bcc44e57b8eec9baaa9e0e5a7cd4a89fee8cffe588d6dc93ed
+  - message_count: 50
+    topic_metadata:
+      name: /sensor/camera/surround/front/image_rect_color
+      offered_qos_profiles: ''
+      serialization_format: cdr
+      type: sensor_msgs/msg/Image
+      type_description_hash: RIHS01_d31d41a9a4c4bc8eae9be757b0beed306564f7526c88ea6a4588fb9582527d47
+  - message_count: 2
+    topic_metadata:
+      name: /tf_static
+      offered_qos_profiles: "- history: 3\n  depth: 0\n  reliability: 1\n  durability:
+        1\n  deadline:\n    sec: 2147483647\n    nsec: 4294967295\n  lifespan:\n    sec:
+        2147483647\n    nsec: 4294967295\n  liveliness: 1\n  liveliness_lease_duration:\n
+        \   sec: 2147483647\n    nsec: 4294967295\n  avoid_ros_namespace_conventions:
+        false"
+      serialization_format: cdr
+      type: tf2_msgs/msg/TFMessage
+      type_description_hash: RIHS01_e369d0f05a23ae52508854b66f6aa0437f3449d652e8cbf22d5abe85d020f087
+  - message_count: 1188
+    topic_metadata:
+      name: /tf
+      offered_qos_profiles: ''
+      serialization_format: cdr
+      type: tf2_msgs/msg/TFMessage
+      type_description_hash: RIHS01_e369d0f05a23ae52508854b66f6aa0437f3449d652e8cbf22d5abe85d020f087
+  - message_count: 537
+    topic_metadata:
+      name: /sensor/radar/umrr/detections
+      offered_qos_profiles: ''
+      serialization_format: cdr
+      type: radar_msgs/msg/DetectionRecord
+      type_description_hash: RIHS01_4568c4aef491afa49bc6d9b30d844e3d0c55950eaebeaf586b0f294898eef90d
+  - message_count: 48
+    topic_metadata:
+      name: /sensor/camera/surround/right/image_color
+      offered_qos_profiles: ''
+      serialization_format: cdr
+      type: sensor_msgs/msg/Image
+      type_description_hash: RIHS01_d31d41a9a4c4bc8eae9be757b0beed306564f7526c88ea6a4588fb9582527d47
+  - message_count: 49
+    topic_metadata:
+      name: /sensor/lidar/vls128_roof/velodyne_points
+      offered_qos_profiles: ''
+      serialization_format: cdr
+      type: sensor_msgs/msg/PointCloud2
+      type_description_hash: RIHS01_9198cabf7da3796ae6fe19c4cb3bdd3525492988c70522628af5daa124bae2b5
+  version: 8

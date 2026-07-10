@@ -1,0 +1,7 @@
+<launch>
+  <executable cmd="ros2 bag play $(find-pkg-share extrinsic_sensor_calib)/demo/calibrate_mucar3 --clock --loop" shell="true" output="screen"/>
+
+  <include file="$(find-pkg-share extrinsic_sensor_calib)/launch/ros2/calibrate_mucar3.launch.xml">
+    <arg name="use_sim_time" value="true"/>
+  </include>
+</launch>

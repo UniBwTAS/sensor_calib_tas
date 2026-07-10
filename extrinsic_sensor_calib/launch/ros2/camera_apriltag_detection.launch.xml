@@ -1,0 +1,17 @@
+<launch>
+  <arg name="name"/>
+  <arg name="topic"/>
+  <arg name="color_mode" default="color"/>
+  <arg name="tags_config_file" default="$(find-pkg-share extrinsic_sensor_calib)/config/board_config.yaml"/>
+  <arg name="use_sim_time" default="false"/>
+
+  <node pkg="apriltags_tas" exec="apriltag_detector" name="apriltag_detector_$(var name)" namespace="sensor_calib" output="screen">
+    <param name="tags_config_file" value="$(var tags_config_file)"/>
+    <param name="image_topic" value="$(var topic)/image_$(var color_mode)"/>
+    <param name="camera_info_topic" value="$(var topic)/camera_info"/>
+    <param name="use_test_input_image" value="false"/>
+    <param name="only_known_tags" value="true"/>
+    <param name="filter_cross_corners" value="false"/>
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+  </node>
+</launch>

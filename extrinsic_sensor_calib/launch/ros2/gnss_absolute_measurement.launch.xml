@@ -1,0 +1,16 @@
+<launch>
+  <arg name="board_config_file" default="$(find-pkg-share extrinsic_sensor_calib)/config/board_config.yaml"/>
+  <arg name="gnss_measurements_topic" default="/sensor_calib/gnss_measurements"/>
+  <arg name="frame_id" default="local_utm"/>
+  <!-- Subtracted from the GNSS altitudes to output orthometric instead of ellipsoidal heights -->
+  <arg name="geoid_height" default="0.0"/>
+  <arg name="use_sim_time" default="false"/>
+
+  <node pkg="gnss_relative_measurement" exec="navsat_to_local_utm_ros2" name="absolute_gnss_measurement" namespace="sensor_calib" output="screen">
+    <param name="gnss_measurements_topic" value="$(var gnss_measurements_topic)"/>
+    <param name="board_config_file" value="$(var board_config_file)"/>
+    <param name="frame_id" value="$(var frame_id)"/>
+    <param name="geoid_height" value="$(var geoid_height)"/>
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+  </node>
+</launch>

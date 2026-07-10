@@ -1,0 +1,47 @@
+<launch>
+
+  <!-- Load board config -->
+  <rosparam command="load" file="$(find extrinsic_sensor_calib)/config/board_config.yaml" ns="sensor_calib/board_config"/>
+
+  <!-- AprilTag detectors -->
+  <include file="$(find extrinsic_sensor_calib)/launch/ros1/camera_apriltag_detection.launch">
+    <arg name="name" value="surround_front"/>
+    <arg name="topic" value="/sensor/camera/surround/front"/>
+    <arg name="color_mode" value="rect_color"/>
+  </include>
+  <include file="$(find extrinsic_sensor_calib)/launch/ros1/camera_apriltag_detection.launch">
+    <arg name="name" value="surround_right"/>
+    <arg name="topic" value="/sensor/camera/surround/right"/>
+    <arg name="color_mode" value="color"/>
+  </include>
+
+  <!-- LiDAR hole detector -->
+  <include file="$(find extrinsic_sensor_calib)/launch/ros1/lidar_hole_pattern_detection.launch">
+    <arg name="name" value="vls128"/>
+    <arg name="topic" value="/sensor/lidar/vls128_roof/velodyne_points"/>
+    <arg name="min_x" value="5"/>
+    <arg name="max_x" value="20"/>
+    <arg name="min_y" value="-10"/>
+    <arg name="max_y" value="10"/>
+    <arg name="min_z" value="-2"/>
+    <arg name="max_z" value="3"/>
+  </include>
+
+  <!-- Radar target detector -->
+  <include file="$(find extrinsic_sensor_calib)/launch/ros1/radar_doppler_simulator_detection.launch">
+    <arg name="name" value="umrr"/>
+    <arg name="topic" value="/sensor/radar/umrr/detections"/>
+  </include>
+
+  <!-- Calibration node -->
+  <!-- When using rosrun or when starting from IDE append __ns:=sensor_calib ~board_config/boards:=/sensor_calib/board_config/boards -->
+  <node pkg="extrinsic_sensor_calib" type="extrinsic_sensor_calib" name="extrinsic_sensor_calib" ns="sensor_calib" output="screen">
+    <remap from="~board_config/boards" to="/sensor_calib/board_config/boards"/>
+    <rosparam command="load" file="$(find extrinsic_sensor_calib)/config/sensor_config_mucar3.yaml"/>
+  </node>
+
+  <!-- Visualization -->
+  <node type="rviz" name="rviz" pkg="rviz" args="-d $(find extrinsic_sensor_calib)/config/extrinsic_sensor_calib.rviz" ns="sensor_calib"/>
+  <node type="rqt_gui" name="rqt_gui" pkg="rqt_gui" args="--perspective-file $(find extrinsic_sensor_calib)/config/extrinsic_sensor_calib.perspective" ns="sensor_calib"/>
+
+</launch>

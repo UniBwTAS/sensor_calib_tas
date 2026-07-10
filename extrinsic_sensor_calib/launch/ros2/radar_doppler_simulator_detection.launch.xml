@@ -1,0 +1,12 @@
+<launch>
+  <arg name="name"/>
+  <arg name="topic"/>
+  <arg name="board_config_file" default="$(find-pkg-share extrinsic_sensor_calib)/config/board_config.yaml"/>
+  <arg name="use_sim_time" default="false"/>
+
+  <node pkg="radar_target_detection" exec="doppler_simulator_ros2" name="doppler_simulator_detector_$(var name)" namespace="sensor_calib" output="screen">
+    <param name="topic" value="$(var topic)"/>
+    <param name="board_config_file" value="$(var board_config_file)"/>
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+  </node>
+</launch>

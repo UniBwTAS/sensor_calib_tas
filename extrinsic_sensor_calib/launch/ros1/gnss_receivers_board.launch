@@ -1,0 +1,15 @@
+<launch>
+  <arg name="host" default="calibrationpi.lan"/>
+  <arg name="rtcm_topic" default="/bus/oxts/eth_rtcmv3/bus_to_host"/>
+  <arg name="rosbag" default="false"/>
+
+  <include file="$(find extrinsic_sensor_calib)/launch/ros1/ublox.launch" pass_all_args="true">
+    <arg name="port" value="6501"/>
+  </include>
+  <include file="$(find extrinsic_sensor_calib)/launch/ros1/ublox.launch" pass_all_args="true">
+    <arg name="port" value="6502"/>
+  </include>
+  <include file="$(find extrinsic_sensor_calib)/launch/ros1/ublox.launch" pass_all_args="true">
+    <arg name="port" value="6503"/>
+  </include>
+</launch>

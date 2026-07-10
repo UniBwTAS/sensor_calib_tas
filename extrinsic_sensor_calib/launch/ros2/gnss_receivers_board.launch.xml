@@ -1,0 +1,31 @@
+<launch>
+  <arg name="host" default="calibrationpi.lan"/>
+  <arg name="rtcm_topic" default="/bus/oxts/eth_rtcmv3/bus_to_host"/>
+  <arg name="rosbag" default="false"/>
+
+  <!-- The OXTS re-broadcasts the RTCMv3 corrections it receives from the radio modem;
+       this bridge picks them up so the ublox bridges below can forward them to the board. -->
+  <node pkg="ethernet_bridge" exec="udp" name="ethernet_bridge" namespace="bus/oxts/eth_rtcmv3" unless="$(var rosbag)">
+    <param name="ethernet_bindPort" value="50485"/>
+  </node>
+
+  <!-- One ethernet_bridge + ublox driver per GNSS receiver on the board (three ports). -->
+  <include file="$(find-pkg-share extrinsic_sensor_calib)/launch/ros2/ublox.launch.xml">
+    <arg name="host" value="$(var host)"/>
+    <arg name="port" value="6501"/>
+    <arg name="rtcm_topic" value="$(var rtcm_topic)"/>
+    <arg name="rosbag" value="$(var rosbag)"/>
+  </include>
+  <include file="$(find-pkg-share extrinsic_sensor_calib)/launch/ros2/ublox.launch.xml">
+    <arg name="host" value="$(var host)"/>
+    <arg name="port" value="6502"/>
+    <arg name="rtcm_topic" value="$(var rtcm_topic)"/>
+    <arg name="rosbag" value="$(var rosbag)"/>
+  </include>
+  <include file="$(find-pkg-share extrinsic_sensor_calib)/launch/ros2/ublox.launch.xml">
+    <arg name="host" value="$(var host)"/>
+    <arg name="port" value="6503"/>
+    <arg name="rtcm_topic" value="$(var rtcm_topic)"/>
+    <arg name="rosbag" value="$(var rosbag)"/>
+  </include>
+</launch>

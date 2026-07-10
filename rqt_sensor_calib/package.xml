@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 
-<package format="2">
+<package format="3">
   <name>rqt_sensor_calib</name>
   <version>0.0.1</version>
   <description>A package including an rqt plugin for sensor_calib_tas</description>
@@ -12,16 +12,23 @@
   <author email="bianca.forkel@unibw.de">Bianca Forkel</author>
   <author email="jan.kallwies@unibw.de">Jan Kallwies</author>
 
-  <buildtool_depend>catkin</buildtool_depend>
-  <build_export_depend>rospy</build_export_depend>
-  <build_export_depend>rqt_gui</build_export_depend>
-  <build_export_depend>rqt_gui_py</build_export_depend>
-  <exec_depend>rospy</exec_depend>
+  <buildtool_depend condition="$ROS_VERSION == 1">catkin</buildtool_depend>
+  <buildtool_depend condition="$ROS_VERSION == 2">ament_cmake</buildtool_depend>
+
+  <exec_depend condition="$ROS_VERSION == 1">rospy</exec_depend>
+  <exec_depend condition="$ROS_VERSION == 2">rclpy</exec_depend>
+  <exec_depend condition="$ROS_VERSION == 2">ament_index_python</exec_depend>
+
+  <exec_depend>python3-scipy</exec_depend>
+  <exec_depend>python3-pyqt5</exec_depend>
   <exec_depend>rqt_gui</exec_depend>
   <exec_depend>rqt_gui_py</exec_depend>
   <exec_depend>sensor_calib_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
 
   <export>
+    <build_type condition="$ROS_VERSION == 1">catkin</build_type>
+    <build_type condition="$ROS_VERSION == 2">ament_cmake</build_type>
     <rqt_gui plugin="${prefix}/plugin.xml"/>
   </export>
 </package>

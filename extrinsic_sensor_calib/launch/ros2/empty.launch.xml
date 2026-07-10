@@ -1,0 +1,19 @@
+<launch>
+  <arg name="use_sim_time" default="false"/>
+
+  <!-- Calibration node with no sensors configured -->
+  <node pkg="extrinsic_sensor_calib" exec="extrinsic_sensor_calib_node_ros2" name="extrinsic_sensor_calib" namespace="sensor_calib" output="screen">
+    <param name="sensor_config_file" value="$(find-pkg-share extrinsic_sensor_calib)/config/sensor_config_empty.yaml"/>
+    <param name="board_config_file" value="$(find-pkg-share extrinsic_sensor_calib)/config/board_config.yaml"/>
+    <param from="$(find-pkg-share extrinsic_sensor_calib)/config/parameter_config_ros2.yaml"/>
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+  </node>
+
+  <!-- Visualization -->
+  <node pkg="rviz2" exec="rviz2" name="rviz" namespace="sensor_calib" output="screen" args="-d $(find-pkg-share extrinsic_sensor_calib)/config/extrinsic_sensor_calib_ros2.rviz">
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+  </node>
+  <node pkg="rqt_gui" exec="rqt_gui" name="rqt_gui" namespace="sensor_calib" output="screen" args="--perspective-file $(find-pkg-share extrinsic_sensor_calib)/config/extrinsic_sensor_calib.perspective">
+    <param name="use_sim_time" value="$(var use_sim_time)"/>
+  </node>
+</launch>

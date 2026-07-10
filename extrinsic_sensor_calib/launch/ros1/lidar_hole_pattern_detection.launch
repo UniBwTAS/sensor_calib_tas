@@ -1,0 +1,25 @@
+<launch>
+
+  <arg name="name"/>
+  <arg name="topic"/>
+  <arg name="min_x"/>
+  <arg name="max_x"/>
+  <arg name="min_y"/>
+  <arg name="max_y"/>
+  <arg name="min_z"/>
+  <arg name="max_z"/>
+  <arg name="crop_in_base_link" default="false"/>
+
+  <node pkg="lidar_reference_point_detection" type="hole_pattern_detector" name="hole_pattern_detector_$(arg name)" ns="sensor_calib">
+    <remap from="~point_cloud" to="$(arg topic)"/>
+    <remap from="~gnss_measurements" to="/sensor_calib/relative_gnss_measurement_oxts/positions"/>
+    <remap from="~board_config" to="/sensor_calib/board_config/boards"/>
+    <param name="crop_in_base_link" value="$(arg crop_in_base_link)"/>
+    <param name="min_x" value="$(arg min_x)"/>
+    <param name="max_x" value="$(arg max_x)"/>
+    <param name="min_y" value="$(arg min_y)"/>
+    <param name="max_y" value="$(arg max_y)"/>
+    <param name="min_z" value="$(arg min_z)"/>
+    <param name="max_z" value="$(arg max_z)"/>
+  </node>
+</launch>

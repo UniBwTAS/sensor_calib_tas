@@ -1,1 +1,2 @@
 geometry_msgs/TransformStamped[] poses
+geometry_msgs/TransformStamped[] poses_in_vehicle_coordinate_system
