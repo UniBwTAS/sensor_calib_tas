@@ -16,16 +16,89 @@ from .ros_compat import (
     ROS_VERSION,
     Residuals, UseResiduals, UseResidual, EstimatedPoses, OptimizeSensorPoses,
     OptimizeSensorPose, Reset, DetectionStati, DetectionStatus, MeasurementIndex, MeasurementIndices,
-    UtmPoint,
+    CameraIntrinsicsStates, OptimizeIntrinsics, OptimizeIntrinsicsArray, ResetIntrinsics, UtmPoint,
     String, Empty, Bool,
     create_publisher, create_subscriber, publish, loginfo, logwarn, now_sec, stamp_to_sec, get_package_path,
     get_remote_parameter, get_topic_names
 )
+from geometry_msgs.msg import TransformStamped
 from scipy.spatial.transform import Rotation
 
 if ROS_VERSION == "2":
     from .ros_compat import init_node
     init_node("rqt_sensor_calib")
+
+
+def utm_to_geographic(easting, northing, zone, north_hemisphere):
+    a = 6378137.0
+    f = 1.0 / 298.257223563
+    e = math.sqrt(f * (2.0 - f))
+    if zone == 0:
+        x = easting - 2000000.0
+        y = northing - 2000000.0
+        rho = math.hypot(x, y)
+        t = rho * math.sqrt((1.0 + e) ** (1.0 + e) * (1.0 - e) ** (1.0 - e)) / (2.0 * a * 0.994)
+        phi = math.pi / 2.0 - 2.0 * math.atan(t)
+        for _ in range(20):
+            phi_new = math.pi / 2.0 - 2.0 * math.atan(
+                t * ((1.0 - e * math.sin(phi)) / (1.0 + e * math.sin(phi))) ** (e / 2.0))
+            if abs(phi_new - phi) < 1e-15:
+                phi = phi_new
+                break
+            phi = phi_new
+        longitude = math.degrees(math.atan2(x, -y if north_hemisphere else y)) if rho > 0.0 else 0.0
+        latitude = math.degrees(phi) if north_hemisphere else -math.degrees(phi)
+        return latitude, longitude, longitude if north_hemisphere else -longitude
+    k0 = 0.9996
+    n = f / (2.0 - f)
+    n2, n3, n4, n5, n6 = n ** 2, n ** 3, n ** 4, n ** 5, n ** 6
+    rectifying_radius = a / (1.0 + n) * (1.0 + n2 / 4.0 + n4 / 64.0 + n6 / 256.0)
+    beta = [
+        n / 2.0 - 2.0 / 3.0 * n2 + 37.0 / 96.0 * n3 - n4 / 360.0 - 81.0 / 512.0 * n5 + 96199.0 / 604800.0 * n6,
+        n2 / 48.0 + n3 / 15.0 - 437.0 / 1440.0 * n4 + 46.0 / 105.0 * n5 - 1118711.0 / 3870720.0 * n6,
+        17.0 / 480.0 * n3 - 37.0 / 840.0 * n4 - 209.0 / 4480.0 * n5 + 5569.0 / 90720.0 * n6,
+        4397.0 / 161280.0 * n4 - 11.0 / 504.0 * n5 - 830251.0 / 7257600.0 * n6,
+        4583.0 / 161280.0 * n5 - 108847.0 / 3991680.0 * n6,
+        20648693.0 / 638668800.0 * n6,
+    ]
+    xi = (northing - (0.0 if north_hemisphere else 10000000.0)) / (k0 * rectifying_radius)
+    eta = (easting - 500000.0) / (k0 * rectifying_radius)
+    xi_p = xi
+    eta_p = eta
+    p_p = 1.0
+    q_p = 0.0
+    for j, b in enumerate(beta, start=1):
+        xi_p -= b * math.sin(2 * j * xi) * math.cosh(2 * j * eta)
+        eta_p -= b * math.cos(2 * j * xi) * math.sinh(2 * j * eta)
+        p_p -= 2 * j * b * math.cos(2 * j * xi) * math.cosh(2 * j * eta)
+        q_p += 2 * j * b * math.sin(2 * j * xi) * math.sinh(2 * j * eta)
+    sinh_eta_p = math.sinh(eta_p)
+    cos_xi_p = math.cos(xi_p)
+    tau_p = math.sin(xi_p) / math.sqrt(sinh_eta_p ** 2 + cos_xi_p ** 2)
+    tau = tau_p
+    for _ in range(20):
+        sigma = math.sinh(e * math.atanh(e * tau / math.sqrt(1.0 + tau ** 2)))
+        tau_i = tau * math.sqrt(1.0 + sigma ** 2) - sigma * math.sqrt(1.0 + tau ** 2)
+        d_tau = ((tau_p - tau_i) / math.sqrt(1.0 + tau_i ** 2)
+                 * (1.0 + (1.0 - e ** 2) * tau ** 2) / ((1.0 - e ** 2) * math.sqrt(1.0 + tau ** 2)))
+        tau += d_tau
+        if abs(d_tau) < 1e-14:
+            break
+    latitude = math.degrees(math.atan(tau))
+    longitude = (zone - 1) * 6.0 - 177.0 + math.degrees(math.atan2(sinh_eta_p, cos_xi_p))
+    longitude = (longitude + 180.0) % 360.0 - 180.0
+    convergence = math.degrees(math.atan(math.tan(xi_p) * math.tanh(eta_p)) + math.atan2(q_p, p_p))
+    return latitude, longitude, convergence
+
+
+class KeepOpenMenu(QtWidgets.QMenu):
+    def mouseReleaseEvent(self, event):
+        action = self.actionAt(event.pos())
+        if action is not None and action.isCheckable() and action.isEnabled():
+            action.trigger()
+            event.accept()
+            return
+        QtWidgets.QMenu.mouseReleaseEvent(self, event)
 
 
 class Dispatcher(QtCore.QObject):
@@ -35,6 +108,7 @@ class Dispatcher(QtCore.QObject):
     sensor_poses_msg = QtCore.pyqtSignal(object)
     detection_status_msg = QtCore.pyqtSignal(object)
     measurement_indices_msg = QtCore.pyqtSignal(object)
+    intrinsics_msg = QtCore.pyqtSignal(object)
     lidar_status_msg = QtCore.pyqtSignal(str, str)
     utm_origin_msg = QtCore.pyqtSignal(object)
 
@@ -242,7 +316,11 @@ class SensorPoseTableModel(MyTableModel):
         self.poses = []
         self.original_poses = []
         self.poses_in_vehicle_coordinate_system = []
+        self.uncertainties = {}
         self.show_vehicle_coordinates = True
+        self.show_utm_coordinates = False
+        self.show_geographic_coordinates = False
+        self.geographic_coordinates = {}
         self.header_labels = [
             "from", "to", "Translation (in m)", "Euler rotation (in deg.)", "Quat. rotation", "Distance (in m)",
             "Optimize"
@@ -256,17 +334,112 @@ class SensorPoseTableModel(MyTableModel):
     def setUtmOrigin(self, msg):
         self.beginResetModel()
         self.utm_origin = msg
+        self._refreshPoses()
         self.endResetModel()
         self.layoutChanged.emit()
+
+    def utmViewAvailable(self):
+        origin = self.utm_origin
+        if origin is None:
+            return False
+        return any(p.child_frame_id == origin.header.frame_id for p in self.original_poses)
+
+    def computeUtmPoses(self):
+        origin = self.utm_origin
+        if origin is None:
+            return None
+        ref_from_utm = next(
+            (p for p in self.original_poses if p.child_frame_id == origin.header.frame_id), None)
+        if ref_from_utm is None:
+            return None
+        t_u = ref_from_utm.transform.translation
+        q_u = ref_from_utm.transform.rotation
+        r_u_inv = Rotation.from_quat([q_u.x, q_u.y, q_u.z, q_u.w]).inv()
+        utm_poses = []
+        for p in self.original_poses:
+            t_s = p.transform.translation
+            q_s = p.transform.rotation
+            t_new = r_u_inv.apply([t_s.x - t_u.x, t_s.y - t_u.y, t_s.z - t_u.z])
+            q_new = (r_u_inv * Rotation.from_quat([q_s.x, q_s.y, q_s.z, q_s.w])).as_quat()
+            n = TransformStamped()
+            n.header.frame_id = origin.header.frame_id
+            n.child_frame_id = p.child_frame_id
+            n.transform.translation.x = float(t_new[0])
+            n.transform.translation.y = float(t_new[1])
+            n.transform.translation.z = float(t_new[2])
+            n.transform.rotation.x = float(q_new[0])
+            n.transform.rotation.y = float(q_new[1])
+            n.transform.rotation.z = float(q_new[2])
+            n.transform.rotation.w = float(q_new[3])
+            utm_poses.append(n)
+        return utm_poses
+
+    def anchoredPoses(self):
+        origin = self.utm_origin
+        if origin is None:
+            return []
+        return [p for p in self.original_poses if p.header.frame_id == origin.header.frame_id]
+
+    def geographicViewAvailable(self):
+        return self.utmViewAvailable() or len(self.anchoredPoses()) > 0
+
+    def computeGeographicPoses(self):
+        origin = self.utm_origin
+        if origin is None:
+            return None, None
+        utm_poses = self.computeUtmPoses() if self.utmViewAvailable() else self.anchoredPoses()
+        if not utm_poses:
+            return None, None
+        geographic_poses = []
+        geographic_coordinates = {}
+        for p in utm_poses:
+            t = p.transform.translation
+            q = p.transform.rotation
+            latitude, longitude, convergence = utm_to_geographic(
+                origin.easting + t.x, origin.northing + t.y, origin.zone, origin.north_hemisphere)
+            q_new = (Rotation.from_euler('z', -convergence, degrees=True)
+                     * Rotation.from_quat([q.x, q.y, q.z, q.w])).as_quat()
+            n = TransformStamped()
+            n.header.frame_id = origin.header.frame_id
+            n.child_frame_id = p.child_frame_id
+            n.transform.translation.x = float(t.x)
+            n.transform.translation.y = float(t.y)
+            n.transform.translation.z = float(t.z)
+            n.transform.rotation.x = float(q_new[0])
+            n.transform.rotation.y = float(q_new[1])
+            n.transform.rotation.z = float(q_new[2])
+            n.transform.rotation.w = float(q_new[3])
+            geographic_poses.append(n)
+            geographic_coordinates[p.child_frame_id] = (latitude, longitude)
+        return geographic_poses, geographic_coordinates
+
+    def _refreshPoses(self):
+        if (self.show_vehicle_coordinates
+                and len(self.poses_in_vehicle_coordinate_system) == len(self.original_poses)):
+            self.poses = list(self.poses_in_vehicle_coordinate_system)
+            return
+        if self.show_geographic_coordinates:
+            geographic_poses, geographic_coordinates = self.computeGeographicPoses()
+            if geographic_poses is not None:
+                self.poses = geographic_poses
+                self.geographic_coordinates = geographic_coordinates
+                return
+        if self.show_utm_coordinates:
+            utm_poses = self.computeUtmPoses()
+            if utm_poses is not None:
+                self.poses = utm_poses
+                return
+        self.poses = list(self.original_poses)
 
     def update(self, msg):
         if QApplication.mouseButtons() == QtCore.Qt.NoButton:
             self.beginResetModel()
             self.original_poses = list(msg.poses)
-            self.poses = list(msg.poses)
             self.poses_in_vehicle_coordinate_system = list(getattr(msg, "poses_in_vehicle_coordinate_system", []))
-            if self.show_vehicle_coordinates and len(self.poses_in_vehicle_coordinate_system) == len(self.poses):
-                self.poses = self.poses_in_vehicle_coordinate_system
+            self.uncertainties = {
+                u.child_frame_id: list(u.sigma) for u in getattr(msg, "uncertainties", [])
+            }
+            self._refreshPoses()
             self.endResetModel()
 
             self.layoutChanged.emit()
@@ -277,10 +450,38 @@ class SensorPoseTableModel(MyTableModel):
 
         self.beginResetModel()
         self.show_vehicle_coordinates = show_vehicle_coordinates
-        if self.show_vehicle_coordinates and len(self.poses_in_vehicle_coordinate_system) == len(self.original_poses):
-            self.poses = list(self.poses_in_vehicle_coordinate_system)
-        else:
-            self.poses = list(self.original_poses)
+        if self.show_vehicle_coordinates:
+            self.show_utm_coordinates = False
+            self.show_geographic_coordinates = False
+        self._refreshPoses()
+        self.endResetModel()
+
+        self.layoutChanged.emit()
+
+    def setShowUtmCoordinates(self, show_utm_coordinates: bool):
+        if self.show_utm_coordinates == show_utm_coordinates:
+            return
+
+        self.beginResetModel()
+        self.show_utm_coordinates = show_utm_coordinates
+        if self.show_utm_coordinates:
+            self.show_vehicle_coordinates = False
+            self.show_geographic_coordinates = False
+        self._refreshPoses()
+        self.endResetModel()
+
+        self.layoutChanged.emit()
+
+    def setShowGeographicCoordinates(self, show_geographic_coordinates: bool):
+        if self.show_geographic_coordinates == show_geographic_coordinates:
+            return
+
+        self.beginResetModel()
+        self.show_geographic_coordinates = show_geographic_coordinates
+        if self.show_geographic_coordinates:
+            self.show_vehicle_coordinates = False
+            self.show_utm_coordinates = False
+        self._refreshPoses()
         self.endResetModel()
 
         self.layoutChanged.emit()
@@ -337,7 +538,7 @@ class SensorPoseTableModel(MyTableModel):
                 origin = self.utm_origin
                 if (origin is not None and not self.show_vehicle_coordinates
                         and pose.header.frame_id == origin.header.frame_id):
-                    return "utm"
+                    return "wgs84" if self.show_geographic_coordinates else "utm"
                 return pose.header.frame_id
             elif col == 1:
                 return pose.child_frame_id
@@ -345,11 +546,25 @@ class SensorPoseTableModel(MyTableModel):
                 origin = self.utm_origin
                 if (origin is not None and not self.show_vehicle_coordinates
                         and pose.header.frame_id == origin.header.frame_id):
-                    return "E: %.3f, N: %.3f, alt: %.3f" % (
-                        origin.easting + t.x, origin.northing + t.y, origin.altitude + t.z)
-                return "x: %.3f, y: %.3f, z: %.3f" % (t.x, t.y, t.z)
+                    if self.show_geographic_coordinates and pose.child_frame_id in self.geographic_coordinates:
+                        latitude, longitude = self.geographic_coordinates[pose.child_frame_id]
+                        text = "lat: %.8f, lon: %.8f, alt: %.3f" % (latitude, longitude, origin.altitude + t.z)
+                    else:
+                        text = "E: %.3f, N: %.3f, alt: %.3f" % (
+                            origin.easting + t.x, origin.northing + t.y, origin.altitude + t.z)
+                else:
+                    text = "x: %.3f, y: %.3f, z: %.3f" % (t.x, t.y, t.z)
+                sigma = self.uncertainties.get(pose.child_frame_id)
+                if sigma and not self.show_utm_coordinates and not self.show_geographic_coordinates and any(value > 0.0 for value in sigma):
+                    text += "\n\u00b1%.3f, \u00b1%.3f, \u00b1%.3f" % (sigma[0], sigma[1], sigma[2])
+                return text
             elif col == 3:
-                return "r: %.3f, p: %.3f, y: %.3f" % (euler[0], euler[1], euler[2])
+                text = "r: %.3f, p: %.3f, y: %.3f" % (euler[0], euler[1], euler[2])
+                sigma = self.uncertainties.get(pose.child_frame_id)
+                if sigma and not self.show_utm_coordinates and not self.show_geographic_coordinates and any(value > 0.0 for value in sigma):
+                    text += "\n\u00b1%.3f, \u00b1%.3f, \u00b1%.3f" % tuple(
+                        math.degrees(value) for value in sigma[3:6])
+                return text
             elif col == 4:
                 return "x: %.3f, y: %.3f, z: %.3f, w: %.3f" % (q.x, q.y, q.z, q.w)
             elif col == 5:
@@ -362,6 +577,13 @@ class SensorPoseTableModel(MyTableModel):
         if role == QtCore.Qt.EditRole and col == 6:
             mask = self.ensure_default_mask(self.optimize_bits.get((pose.header.frame_id, pose.child_frame_id)))
             return mask
+
+        if role == QtCore.Qt.ToolTipRole and col in (2, 3):
+            sigma = self.uncertainties.get(pose.child_frame_id)
+            if sigma and any(value > 0.0 for value in sigma):
+                if col == 2:
+                    return "sigma: x: %.4f, y: %.4f, z: %.4f m" % (sigma[0], sigma[1], sigma[2])
+                return "sigma: r: %.4f, p: %.4f, y: %.4f deg" % tuple(math.degrees(v) for v in sigma[3:6])
 
         #  Fallback
         return QtCore.QVariant()
@@ -476,6 +698,174 @@ class BoardPoseTableModel(MyTableModel):
             return MyTableModel.flags(self, index)
 
 
+
+class CameraModelDelegate(QtWidgets.QStyledItemDelegate):
+    def createEditor(self, parent, option, index):
+        editor = QtWidgets.QComboBox(parent)
+        editor.addItems(["plumb_bob", "rational_polynomial"])
+        editor.activated.connect(lambda _i: self.commitData.emit(editor))
+        return editor
+
+    def setEditorData(self, editor, index):
+        editor.setCurrentText(index.data(QtCore.Qt.EditRole))
+
+    def setModelData(self, editor, model, index):
+        model.setData(index, editor.currentText(), QtCore.Qt.EditRole)
+
+
+class OptimizeIntrinsicsDelegate(QtWidgets.QStyledItemDelegate):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+    def createEditor(self, parent, option, index):
+        w = QtWidgets.QWidget(parent)
+        k = QtWidgets.QCheckBox("K", w)
+        d = QtWidgets.QCheckBox("D", w)
+
+        k.toggled.connect(lambda _c: self.commitData.emit(w))
+        d.toggled.connect(lambda _c: self.commitData.emit(w))
+
+        lay = QtWidgets.QHBoxLayout(w)
+        lay.setContentsMargins(4, 0, 4, 0)
+        lay.setSpacing(6)
+        lay.addWidget(k)
+        lay.addWidget(d)
+        return w
+
+    def setEditorData(self, editor, index):
+        mask = index.model().data(index, QtCore.Qt.EditRole)
+        editor.setEnabled(mask is not None)
+        mask = int(mask or 0)
+        for i in range(editor.layout().count()):
+            cb = editor.layout().itemAt(i).widget()
+            blocker = QtCore.QSignalBlocker(cb)
+            cb.setChecked(bool(mask & (1 << i)))
+
+    def setModelData(self, editor, model, index):
+        mask = 0
+        for i in range(editor.layout().count()):
+            cb = editor.layout().itemAt(i).widget()
+            if cb.isChecked():
+                mask |= 1 << i
+        model.setData(index, mask, QtCore.Qt.EditRole)
+
+    def updateEditorGeometry(self, editor, option, index):
+        editor.setGeometry(option.rect)
+
+
+class IntrinsicsTableModel(MyTableModel):
+    COL_CAMERA = 0
+    COL_MODEL = 1
+    COL_OPTIMIZE = 2
+    COL_FX = 3
+    COL_FY = 4
+    COL_CX = 5
+    COL_CY = 6
+    COL_D = 7
+    COL_SNAPSHOTS = 8
+
+    def __init__(self, parent=None, *args):
+        super(IntrinsicsTableModel, self).__init__()
+        self.states = []
+        self.auto_measure_active = False
+        self.header_labels = [
+            "Camera", "Model", "Optimize", "fx", "fy", "cx", "cy", "Distortion", "Snapshots"
+        ]
+        self.optimize_pub = create_publisher('/sensor_calib/extrinsic_sensor_calib/requests/intrinsics_to_optimize',
+                                             OptimizeIntrinsicsArray,
+                                             queue_size=1)
+
+    def update(self, msg):
+        if QApplication.mouseButtons() == QtCore.Qt.NoButton:
+            self.beginResetModel()
+            self.states = list(msg.states)
+            self.auto_measure_active = getattr(msg, 'auto_measure_active', False)
+            self.endResetModel()
+            self.layoutChanged.emit()
+
+    def rowCount(self, parent=QtCore.QModelIndex()):
+        return len(self.states)
+
+    def _publishOptimizeStates(self):
+        msg = OptimizeIntrinsicsArray()
+        for state in self.states:
+            camera = OptimizeIntrinsics()
+            camera.frame_id = state.frame_id
+            camera.camera_model = state.current.camera_model
+            camera.optimize_k = state.optimize_k
+            camera.optimize_d = state.optimize_d
+            msg.cameras.append(camera)
+        self.optimize_pub.publish(msg)
+
+    def setData(self, index, value, role):
+        if not index.isValid():
+            return False
+
+        state = self.states[index.row()]
+        if role == QtCore.Qt.EditRole and index.column() == self.COL_OPTIMIZE:
+            mask = int(value)
+            state.optimize_k = bool(mask & 1)
+            state.optimize_d = bool(mask & 2)
+            self._publishOptimizeStates()
+            self.dataChanged.emit(index, index)
+            return True
+
+        if role == QtCore.Qt.EditRole and index.column() == self.COL_MODEL:
+            state.current.camera_model = str(value)
+            self._publishOptimizeStates()
+            self.dataChanged.emit(index, index)
+            return True
+
+        return MyTableModel.setData(self, index, value, role)
+
+    def data(self, index, role=QtCore.Qt.DisplayRole):
+        col = index.column()
+        state = self.states[index.row()]
+
+        if role == QtCore.Qt.EditRole and col == self.COL_OPTIMIZE:
+            if not state.optimizable:
+                return None
+            return (1 if state.optimize_k else 0) | (2 if state.optimize_d else 0)
+
+        if role in (QtCore.Qt.DisplayRole, QtCore.Qt.EditRole):
+            if col == self.COL_CAMERA:
+                return state.frame_id
+            elif col == self.COL_MODEL:
+                return state.current.camera_model
+            elif col in (self.COL_FX, self.COL_FY, self.COL_CX, self.COL_CY):
+                if not any(state.current.k):
+                    return "\u2014"
+                idx = col - self.COL_FX
+                text = "%.2f" % state.current.k[idx]
+                if state.sigma_k[idx] > 0.0:
+                    text += "\n\u00b1%.3f" % state.sigma_k[idx]
+                return text
+            elif col == self.COL_D:
+                if not any(state.current.k):
+                    return "not initialized (no image size yet)"
+                num_distortion = 8 if state.current.camera_model == "rational_polynomial" else 5
+                d_names = ["k1", "k2", "p1", "p2", "k3", "k4", "k5", "k6"]
+                text = ", ".join("%s: %.4f" % (name, value) for name, value
+                                 in zip(d_names, state.current.d[:num_distortion]))
+                if any(state.sigma_d):
+                    text += "\n" + ", ".join("\u00b1%.4f" % sigma for sigma in state.sigma_d[:num_distortion])
+                return text
+            elif col == self.COL_SNAPSHOTS:
+                return int(state.num_handheld_snapshots)
+
+        return QtCore.QVariant()
+
+    def flags(self, index):
+        state = self.states[index.row()]
+        col = index.column()
+        base = MyTableModel.flags(self, index)
+        if col == self.COL_OPTIMIZE:
+            return base | QtCore.Qt.ItemIsEditable
+        if col == self.COL_MODEL and state.optimizable:
+            return base | QtCore.Qt.ItemIsEditable
+        return base
+
+
 class DetectionStatusTableModel(MyTableModel):
     # Age threshold (s) above which a measurement is shown red; mirrored from the
     # calibration node's max_measurement_age parameter (see timeoutCallback).
@@ -588,6 +978,7 @@ class ExtrinsicSensorCalib(Plugin):
 
         self.sensor_poses_model = SensorPoseTableModel()
         self._widget.sensor_poses_table_view.setModel(self.sensor_poses_model)
+        self._widget.sensor_poses_table_view.verticalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self._widget.sensor_poses_table_view.horizontalHeader().setSectionResizeMode(
             0, QHeaderView.ResizeToContents)  # from
         self._widget.sensor_poses_table_view.horizontalHeader().setSectionResizeMode(1,
@@ -618,6 +1009,51 @@ class ExtrinsicSensorCalib(Plugin):
         self.sensor_poses_model.modelReset.connect(_open_all)
         self.sensor_poses_model.layoutChanged.connect(_open_all)
 
+
+        self.intrinsics_model = IntrinsicsTableModel()
+        self._widget.intrinsics_table_view.setModel(self.intrinsics_model)
+        self._widget.intrinsics_table_view.verticalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        for col in range(len(self.intrinsics_model.header_labels)):
+            self._widget.intrinsics_table_view.horizontalHeader().setSectionResizeMode(
+                col, QHeaderView.ResizeToContents)
+        self._widget.intrinsics_table_view.horizontalHeader().setSectionResizeMode(
+            IntrinsicsTableModel.COL_D, QHeaderView.Stretch)
+        self.camera_model_delegate = CameraModelDelegate(self._widget.intrinsics_table_view)
+        self._widget.intrinsics_table_view.setItemDelegateForColumn(
+            IntrinsicsTableModel.COL_MODEL, self.camera_model_delegate)
+        self.optimize_intrinsics_delegate = OptimizeIntrinsicsDelegate(self._widget.intrinsics_table_view)
+        self._widget.intrinsics_table_view.setItemDelegateForColumn(
+            IntrinsicsTableModel.COL_OPTIMIZE, self.optimize_intrinsics_delegate)
+
+        def _open_all_intrinsics():
+            for r in range(self.intrinsics_model.rowCount()):
+                self._widget.intrinsics_table_view.openPersistentEditor(
+                    self.intrinsics_model.index(r, IntrinsicsTableModel.COL_OPTIMIZE))
+                self._widget.intrinsics_table_view.openPersistentEditor(
+                    self.intrinsics_model.index(r, IntrinsicsTableModel.COL_MODEL))
+
+        self.intrinsics_model.rowsInserted.connect(lambda _p, _f, _l: _open_all_intrinsics())
+        self.intrinsics_model.modelReset.connect(_open_all_intrinsics)
+        self.intrinsics_model.layoutChanged.connect(_open_all_intrinsics)
+        self._widget.intrinsics_table_view.setEditTriggers(
+            QtWidgets.QAbstractItemView.DoubleClicked | QtWidgets.QAbstractItemView.SelectedClicked)
+        self._widget.intrinsics_table_view.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        self._widget.intrinsics_table_view.customContextMenuRequested.connect(self._showIntrinsicsContextMenu)
+
+        self.reset_intrinsics_pub = create_publisher(
+            '/sensor_calib/extrinsic_sensor_calib/requests/reset_intrinsics', ResetIntrinsics, queue_size=1)
+        self.compute_uncertainties_pub = create_publisher(
+            '/sensor_calib/extrinsic_sensor_calib/requests/compute_uncertainties', Empty, queue_size=1)
+        self.write_camera_info_yaml_pub = create_publisher(
+            '/sensor_calib/extrinsic_sensor_calib/requests/write_camera_info_yaml', String, queue_size=1)
+        self.auto_measure_pub = create_publisher(
+            '/sensor_calib/extrinsic_sensor_calib/requests/auto_measure', Bool, queue_size=1)
+
+        self._widget.auto_measure_button.toggled.connect(self._toggleAutoMeasure)
+        self._widget.compute_uncertainties_button.clicked.connect(
+            lambda: self.compute_uncertainties_pub.publish(Empty()))
+        self._widget.write_camera_info_yaml_button.clicked.connect(self._writeCameraInfoYaml)
+
         self.board_poses_model = BoardPoseTableModel()
         self._widget.board_poses_table_view.setModel(self.board_poses_model)
         self._widget.board_poses_table_view.horizontalHeader().setSectionResizeMode(
@@ -641,6 +1077,8 @@ class ExtrinsicSensorCalib(Plugin):
         self.copy_use_quaternions = True
         self.copy_use_degrees = True
         self.copy_use_vehicle_coordinates = False
+        self.copy_use_utm_coordinates = False
+        self.copy_use_geographic_coordinates = False
         self.utm_view_default_applied = False
         self.copy_use_inverse_pose = False
 
@@ -656,10 +1094,22 @@ class ExtrinsicSensorCalib(Plugin):
         self.show_pose_vehicle_action.setChecked(True)
         self.show_pose_vehicle_action.triggered.connect(self._showPoseInVehicleCoordinates)
 
+        self.show_pose_utm_action = QAction("Show pose in UTM coordinates", self)
+        self.show_pose_utm_action.setCheckable(True)
+        self.show_pose_utm_action.setChecked(False)
+        self.show_pose_utm_action.triggered.connect(self._showPoseInUtmCoordinates)
+
+        self.show_pose_geographic_action = QAction("Show pose in WGS84", self)
+        self.show_pose_geographic_action.setCheckable(True)
+        self.show_pose_geographic_action.setChecked(False)
+        self.show_pose_geographic_action.triggered.connect(self._showPoseInGeographicCoordinates)
+
         self.show_pose_action_group = QtWidgets.QActionGroup(self)
         self.show_pose_action_group.setExclusive(True)
         self.show_pose_action_group.addAction(self.show_pose_action)
         self.show_pose_action_group.addAction(self.show_pose_vehicle_action)
+        self.show_pose_action_group.addAction(self.show_pose_utm_action)
+        self.show_pose_action_group.addAction(self.show_pose_geographic_action)
 
         self.copy_use_quaternions_action = QAction("Use Quaternions", self)
         self.copy_use_quaternions_action.setCheckable(True)
@@ -693,10 +1143,32 @@ class ExtrinsicSensorCalib(Plugin):
         self.copy_unit_action_group.addAction(self.copy_use_degrees_action)
         self.copy_unit_action_group.addAction(self.copy_use_radians_action)
 
-        self.copy_use_vehicle_coordinates_action = QAction("Use vehicle coordinates", self)
+        self.copy_full_pose_action = QAction("Full pose", self)
+        self.copy_full_pose_action.setCheckable(True)
+        self.copy_full_pose_action.setChecked(True)
+        self.copy_full_pose_action.triggered.connect(self._setCopyFrameFull)
+
+        self.copy_use_vehicle_coordinates_action = QAction("Vehicle coordinate axes convention (ISO 8855)", self)
         self.copy_use_vehicle_coordinates_action.setCheckable(True)
         self.copy_use_vehicle_coordinates_action.setChecked(False)
-        self.copy_use_vehicle_coordinates_action.triggered.connect(self._toggleCopyVehicleCoordinates)
+        self.copy_use_vehicle_coordinates_action.triggered.connect(self._setCopyFrameVehicle)
+
+        self.copy_use_utm_coordinates_action = QAction("UTM coordinates", self)
+        self.copy_use_utm_coordinates_action.setCheckable(True)
+        self.copy_use_utm_coordinates_action.setChecked(False)
+        self.copy_use_utm_coordinates_action.triggered.connect(self._setCopyFrameUtm)
+
+        self.copy_use_geographic_coordinates_action = QAction("WGS84", self)
+        self.copy_use_geographic_coordinates_action.setCheckable(True)
+        self.copy_use_geographic_coordinates_action.setChecked(False)
+        self.copy_use_geographic_coordinates_action.triggered.connect(self._setCopyFrameGeographic)
+
+        self.copy_frame_action_group = QtWidgets.QActionGroup(self)
+        self.copy_frame_action_group.setExclusive(True)
+        self.copy_frame_action_group.addAction(self.copy_full_pose_action)
+        self.copy_frame_action_group.addAction(self.copy_use_vehicle_coordinates_action)
+        self.copy_frame_action_group.addAction(self.copy_use_utm_coordinates_action)
+        self.copy_frame_action_group.addAction(self.copy_use_geographic_coordinates_action)
 
         self.copy_use_inverse_pose_action = QAction("Use inverse pose", self)
         self.copy_use_inverse_pose_action.setCheckable(True)
@@ -751,8 +1223,11 @@ class ExtrinsicSensorCalib(Plugin):
         self._disp.overall_residuals_msg.connect(self.overall_residuals_model.update, QtCore.Qt.QueuedConnection)
         self._disp.board_poses_msg.connect(self.board_poses_model.update, QtCore.Qt.QueuedConnection)
         self._disp.sensor_poses_msg.connect(self.sensor_poses_model.update, QtCore.Qt.QueuedConnection)
+        self._disp.sensor_poses_msg.connect(self._applyUtmViewDefault, QtCore.Qt.QueuedConnection)
         self._disp.detection_status_msg.connect(self.detection_status_model.update, QtCore.Qt.QueuedConnection)
         self._disp.measurement_indices_msg.connect(self._updateMeasurementCombo, QtCore.Qt.QueuedConnection)
+        self._disp.intrinsics_msg.connect(self.intrinsics_model.update, QtCore.Qt.QueuedConnection)
+        self._disp.intrinsics_msg.connect(self._updateAutoMeasureButton, QtCore.Qt.QueuedConnection)
         self._disp.lidar_status_msg.connect(self._updateLidarStatus, QtCore.Qt.QueuedConnection)
         self._disp.utm_origin_msg.connect(self.sensor_poses_model.setUtmOrigin, QtCore.Qt.QueuedConnection)
         self._disp.utm_origin_msg.connect(self._applyUtmViewDefault, QtCore.Qt.QueuedConnection)
@@ -774,6 +1249,8 @@ class ExtrinsicSensorCalib(Plugin):
                                           DetectionStati, lambda m: self._disp.detection_status_msg.emit(m), latched=True))
         self.subs.append(create_subscriber("/sensor_calib/extrinsic_sensor_calib/measurement_indices",
                                           MeasurementIndices, lambda m: self._disp.measurement_indices_msg.emit(m), latched=True))
+        self.subs.append(create_subscriber("/sensor_calib/extrinsic_sensor_calib/intrinsics",
+                                          CameraIntrinsicsStates, lambda m: self._disp.intrinsics_msg.emit(m), latched=True))
 
         self.measure_pub = create_publisher('/sensor_calib/extrinsic_sensor_calib/requests/measure', Bool, queue_size=1)
         self.remove_last_measurement_pub = create_publisher(
@@ -889,10 +1366,18 @@ class ExtrinsicSensorCalib(Plugin):
         selected_indices = self._widget.sensor_poses_table_view.selectionModel().selectedRows()
         if len(selected_indices) > 0:
             row = selected_indices[0].row()
+            if self.copy_use_geographic_coordinates and self.sensor_poses_model.geographicViewAvailable():
+                self._copyGeographicPoseToClipboard(self.sensor_poses_model.poses[row].child_frame_id)
+                return
             if self.copy_use_vehicle_coordinates:
                 if row >= len(self.sensor_poses_model.poses_in_vehicle_coordinate_system):
                     return
                 pose = self.sensor_poses_model.poses_in_vehicle_coordinate_system[row]
+            elif self.copy_use_utm_coordinates and self.sensor_poses_model.utmViewAvailable():
+                utm_poses = self.sensor_poses_model.computeUtmPoses()
+                if utm_poses is None or row >= len(utm_poses):
+                    return
+                pose = utm_poses[row]
             else:
                 if row >= len(self.sensor_poses_model.original_poses):
                     return
@@ -926,6 +1411,25 @@ class ExtrinsicSensorCalib(Plugin):
             clipboard = QApplication.clipboard()
             clipboard.setText(pose_str)
 
+    def _copyGeographicPoseToClipboard(self, child_frame_id):
+        geographic_poses, geographic_coordinates = self.sensor_poses_model.computeGeographicPoses()
+        if geographic_poses is None:
+            return
+        pose = next((p for p in geographic_poses if p.child_frame_id == child_frame_id), None)
+        if pose is None:
+            return
+        latitude, longitude = geographic_coordinates[child_frame_id]
+        altitude = self.sensor_poses_model.utm_origin.altitude + pose.transform.translation.z
+        q = pose.transform.rotation
+        if self.copy_use_quaternions:
+            pose_str = "pose: {{latitude: {0:.9f}, longitude: {1:.9f}, altitude: {2:.6f}, q_x: {3:.16f}, q_y: {4:.16f}, q_z: {5:.16f}, q_w: {6:.16f}}}".format(
+                latitude, longitude, altitude, q.x, q.y, q.z, q.w)
+        else:
+            euler = Rotation.from_quat([q.x, q.y, q.z, q.w]).as_euler('xyz', degrees=self.copy_use_degrees)
+            pose_str = "pose: {{latitude: {0:.9f}, longitude: {1:.9f}, altitude: {2:.6f}, roll: {3:.16f}, pitch: {4:.16f}, yaw: {5:.16f}}}".format(
+                latitude, longitude, altitude, euler[0], euler[1], euler[2])
+        QApplication.clipboard().setText(pose_str)
+
     def _makeSeparatorAction(self):
         separator = QAction(self._widget.sensor_poses_table_view)
         separator.setSeparator(True)
@@ -955,8 +1459,29 @@ class ExtrinsicSensorCalib(Plugin):
         self.copy_use_degrees_action.setChecked(False)
         self.copy_use_radians_action.setChecked(True)
 
-    def _toggleCopyVehicleCoordinates(self):
-        self.copy_use_vehicle_coordinates = self.copy_use_vehicle_coordinates_action.isChecked()
+    def _setCopyFrameFull(self):
+        self.copy_use_vehicle_coordinates = False
+        self.copy_use_utm_coordinates = False
+        self.copy_use_geographic_coordinates = False
+        self.copy_use_inverse_pose_action.setEnabled(True)
+
+    def _setCopyFrameVehicle(self):
+        self.copy_use_vehicle_coordinates = True
+        self.copy_use_utm_coordinates = False
+        self.copy_use_geographic_coordinates = False
+        self.copy_use_inverse_pose_action.setEnabled(True)
+
+    def _setCopyFrameUtm(self):
+        self.copy_use_vehicle_coordinates = False
+        self.copy_use_utm_coordinates = True
+        self.copy_use_geographic_coordinates = False
+        self.copy_use_inverse_pose_action.setEnabled(True)
+
+    def _setCopyFrameGeographic(self):
+        self.copy_use_vehicle_coordinates = False
+        self.copy_use_utm_coordinates = False
+        self.copy_use_geographic_coordinates = True
+        self.copy_use_inverse_pose_action.setEnabled(False)
 
     def _toggleCopyInversePose(self):
         self.copy_use_inverse_pose = self.copy_use_inverse_pose_action.isChecked()
@@ -971,14 +1496,84 @@ class ExtrinsicSensorCalib(Plugin):
         self.reset_full_pose_action.setChecked(False)
         self.reset_selected_components_action.setChecked(True)
 
+
+    def _toggleAutoMeasure(self, active):
+        self.auto_measure_pub.publish(Bool(data=active) if ROS_VERSION == "2" else Bool(active))
+        self._widget.auto_measure_button.setText("Stop auto-capture" if active else "Start auto-capture")
+
+    def _updateAutoMeasureButton(self, msg):
+        active = getattr(msg, 'auto_measure_active', False)
+        button = self._widget.auto_measure_button
+        if button.isChecked() != active:
+            button.blockSignals(True)
+            button.setChecked(active)
+            button.blockSignals(False)
+            button.setText("Stop auto-capture" if active else "Start auto-capture")
+
+    def _writeCameraInfoYaml(self):
+        directory = QFileDialog.getExistingDirectory(
+            self._widget, caption="Directory of the camera_info yaml files (yaml_file per camera)",
+            directory=getattr(self, "_camera_info_yaml_dir", QtCore.QDir.homePath()))
+        if not directory:
+            return
+        self._camera_info_yaml_dir = directory
+        self.write_camera_info_yaml_pub.publish(String(data=directory))
+
+    def _showIntrinsicsContextMenu(self, pos):
+        index = self._widget.intrinsics_table_view.indexAt(pos)
+        if not index.isValid():
+            return
+        state = self.intrinsics_model.states[index.row()]
+
+        menu = QtWidgets.QMenu()
+        reset_trivial_action = menu.addAction("Reset to trivial initialization")
+        reset_camera_info_action = menu.addAction("Reset to camera_info")
+        copy_action = menu.addAction("Copy intrinsics (yaml)")
+        copy_values_action = menu.addAction("Copy intrinsics (values only)")
+        chosen = menu.exec_(self._widget.intrinsics_table_view.viewport().mapToGlobal(pos))
+
+        if chosen in (reset_trivial_action, reset_camera_info_action):
+            msg = ResetIntrinsics()
+            msg.frame_id = state.frame_id
+            msg.mode = ResetIntrinsics.MODE_TRIVIAL if chosen == reset_trivial_action \
+                else ResetIntrinsics.MODE_CAMERA_INFO
+            self.reset_intrinsics_pub.publish(msg)
+        elif chosen == copy_action:
+            num_distortion = 8 if state.current.camera_model == "rational_polynomial" else 5
+            k = state.current.k
+            lines = [
+                "camera_name: %s" % state.frame_id,
+                "camera_matrix:",
+                "  rows: 3",
+                "  cols: 3",
+                "  data: [%r, 0, %r, 0, %r, %r, 0, 0, 1]" % (k[0], k[2], k[1], k[3]),
+                "distortion_model: %s" % state.current.camera_model,
+                "distortion_coefficients:",
+                "  rows: 1",
+                "  cols: %d" % num_distortion,
+                "  data: [%s]" % ", ".join(repr(value) for value in state.current.d[:num_distortion]),
+            ]
+            QApplication.clipboard().setText("\n".join(lines))
+        elif chosen == copy_values_action:
+            num_distortion = 8 if state.current.camera_model == "rational_polynomial" else 5
+            labels = ['fx', 'fy', 'cx', 'cy'] + ['k1', 'k2', 'p1', 'p2', 'k3', 'k4', 'k5', 'k6'][:num_distortion]
+            values = list(state.current.k) + list(state.current.d[:num_distortion])
+            QApplication.clipboard().setText(
+                ", ".join("%s=%r" % (label, value) for label, value in zip(labels, values)))
+
     def _showSensorPosesContextMenu(self, pos):
         menu = QtWidgets.QMenu(self._widget.sensor_poses_table_view)
 
         menu.addAction(self.show_pose_action)
         menu.addAction(self.show_pose_vehicle_action)
+        self.show_pose_utm_action.setEnabled(self.sensor_poses_model.utmViewAvailable())
+        menu.addAction(self.show_pose_utm_action)
+        self.show_pose_geographic_action.setEnabled(self.sensor_poses_model.geographicViewAvailable())
+        menu.addAction(self.show_pose_geographic_action)
         menu.addSeparator()
 
-        copy_submenu = menu.addMenu("Copy sensor pose")
+        copy_submenu = KeepOpenMenu("Copy sensor pose", menu)
+        menu.addMenu(copy_submenu)
         copy_submenu.addAction(self.copy_sensor_pose_action)
         copy_submenu.addSeparator()
         copy_submenu.addAction(self.copy_use_quaternions_action)
@@ -987,8 +1582,18 @@ class ExtrinsicSensorCalib(Plugin):
         copy_submenu.addAction(self.copy_use_degrees_action)
         copy_submenu.addAction(self.copy_use_radians_action)
         copy_submenu.addSeparator()
+        copy_submenu.addAction(self.copy_full_pose_action)
         copy_submenu.addAction(self.copy_use_vehicle_coordinates_action)
+        self.copy_use_utm_coordinates_action.setEnabled(
+            self.sensor_poses_model.utmViewAvailable()
+            or any(p.header.frame_id == (self.sensor_poses_model.utm_origin.header.frame_id
+                                         if self.sensor_poses_model.utm_origin else None)
+                   for p in self.sensor_poses_model.original_poses))
+        copy_submenu.addAction(self.copy_use_utm_coordinates_action)
+        self.copy_use_geographic_coordinates_action.setEnabled(self.sensor_poses_model.geographicViewAvailable())
+        copy_submenu.addAction(self.copy_use_geographic_coordinates_action)
         copy_submenu.addSeparator()
+        self.copy_use_inverse_pose_action.setEnabled(not self.copy_use_geographic_coordinates)
         copy_submenu.addAction(self.copy_use_inverse_pose_action)
 
         menu.addSeparator()
@@ -1033,20 +1638,52 @@ class ExtrinsicSensorCalib(Plugin):
             msg.reset_rotation = True
         self.reset_sensor_pose_pub.publish(msg)
 
-    def _applyUtmViewDefault(self, _msg):
-        if not self.utm_view_default_applied:
+    def _applyUtmViewDefault(self, _msg=None):
+        if self.utm_view_default_applied:
+            return
+        origin = self.sensor_poses_model.utm_origin
+        if origin is None:
+            return
+        if any(p.header.frame_id == origin.header.frame_id
+               for p in self.sensor_poses_model.original_poses):
             self.utm_view_default_applied = True
             self._showPose()
 
     def _showPose(self):
         self.show_pose_action.setChecked(True)
         self.show_pose_vehicle_action.setChecked(False)
+        self.show_pose_utm_action.setChecked(False)
+        self.show_pose_geographic_action.setChecked(False)
+        self.sensor_poses_model.setShowGeographicCoordinates(False)
+        self.sensor_poses_model.setShowUtmCoordinates(False)
         self.sensor_poses_model.setShowVehicleCoordinates(False)
 
     def _showPoseInVehicleCoordinates(self):
         self.show_pose_action.setChecked(False)
         self.show_pose_vehicle_action.setChecked(True)
+        self.show_pose_utm_action.setChecked(False)
+        self.show_pose_geographic_action.setChecked(False)
+        self.sensor_poses_model.setShowGeographicCoordinates(False)
+        self.sensor_poses_model.setShowUtmCoordinates(False)
         self.sensor_poses_model.setShowVehicleCoordinates(True)
+
+    def _showPoseInUtmCoordinates(self):
+        self.show_pose_action.setChecked(False)
+        self.show_pose_vehicle_action.setChecked(False)
+        self.show_pose_utm_action.setChecked(True)
+        self.show_pose_geographic_action.setChecked(False)
+        self.sensor_poses_model.setShowGeographicCoordinates(False)
+        self.sensor_poses_model.setShowVehicleCoordinates(False)
+        self.sensor_poses_model.setShowUtmCoordinates(True)
+
+    def _showPoseInGeographicCoordinates(self):
+        self.show_pose_action.setChecked(False)
+        self.show_pose_vehicle_action.setChecked(False)
+        self.show_pose_utm_action.setChecked(False)
+        self.show_pose_geographic_action.setChecked(True)
+        self.sensor_poses_model.setShowVehicleCoordinates(False)
+        self.sensor_poses_model.setShowUtmCoordinates(False)
+        self.sensor_poses_model.setShowGeographicCoordinates(True)
 
     def resetSensorPoseFromInitialTF(self):
         selected_indices = self._widget.sensor_poses_table_view.selectionModel().selectedRows()
@@ -1128,6 +1765,8 @@ class ExtrinsicSensorCalib(Plugin):
         filename = self.file_dialog.getSaveFileName(self._widget, caption="Save to file",
                                                     filter="Binary Files (*.bin);;All Files (*)")
         filename = filename[0]
+        if not filename:
+            return
         if not filename.endswith('.bin'):
             filename += ".bin"
 
@@ -1136,6 +1775,8 @@ class ExtrinsicSensorCalib(Plugin):
     def _loadFromFileButtonClicked(self):
         filename, _ = self.file_dialog.getOpenFileName(self._widget, caption="Load from file",
                                                        filter="Binary Files (*.bin);;Text Files (*.txt);;All Files (*)")
+        if not filename:
+            return
         self.load_from_file_pub.publish(String(data=filename))
 
     def _updateMeasurementCombo(self, msg: MeasurementIndices):

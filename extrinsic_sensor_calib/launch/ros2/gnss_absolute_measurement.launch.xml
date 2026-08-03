@@ -6,6 +6,8 @@
   <arg name="geoid_height" default="0.0"/>
   <arg name="use_sim_time" default="false"/>
 
+  <!-- To keep the optimization well-conditioned, the positions are published relative to a
+       local UTM origin, the first projected fix, which the GUIs apply automatically -->
   <node pkg="gnss_relative_measurement" exec="navsat_to_local_utm_ros2" name="absolute_gnss_measurement" namespace="sensor_calib" output="screen">
     <param name="gnss_measurements_topic" value="$(var gnss_measurements_topic)"/>
     <param name="board_config_file" value="$(var board_config_file)"/>

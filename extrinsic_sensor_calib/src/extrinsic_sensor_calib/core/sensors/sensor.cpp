@@ -11,10 +11,12 @@
  */
 
 #include <algorithm>
+#include <cmath>
 #include <iomanip>
 #include <sstream>
 #include <utility>
 
+#include "../covariance.h"
 #include "sensor.h"
 
 Sensor::Sensor(FrameID frame_id,
@@ -34,7 +36,9 @@ void Sensor::setLogger(Logger logger) noexcept
 }
 
 /// Calibration
-void Sensor::addParameterBlocks(ceres::Problem& optimization_problem, const bool set_sensor_pose_constant) noexcept
+void Sensor::addParameterBlocks(ceres::Problem& optimization_problem,
+                                const bool set_sensor_pose_constant,
+                                const bool /*set_intrinsics_constant*/) noexcept
 {
     optimization_problem.AddParameterBlock(pose_.translation.data(), 3);
 #if CERES_VERSION_MAJOR >= 2
@@ -83,6 +87,54 @@ void Sensor::addParameterBlocks(ceres::Problem& optimization_problem, const bool
     }
 }
 
+void Sensor::extractUncertainties(NormalEquationsCovariance& covariance,
+                                  ceres::Problem& optimization_problem) noexcept
+{
+    pose_sigma_ = {};
+
+    const double* translation = pose_.translation.data();
+    if (optimization_problem.HasParameterBlock(translation) &&
+        !optimization_problem.IsParameterBlockConstant(const_cast<double*>(translation)))
+    {
+        std::vector<int> free_axes;
+        if (optimize_pose_.optimize_translation_x)
+            free_axes.push_back(0);
+        if (optimize_pose_.optimize_translation_y)
+            free_axes.push_back(1);
+        if (optimize_pose_.optimize_translation_z)
+            free_axes.push_back(2);
+
+        std::vector<double> covariance_block(free_axes.size() * free_axes.size());
+        if (!free_axes.empty() &&
+            covariance.getBlockInTangentSpace(translation, translation, covariance_block.data()))
+        {
+            for (std::size_t i = 0; i < free_axes.size(); i++)
+            {
+                pose_sigma_[free_axes[i]] = std::sqrt(std::max(0.0, covariance_block[i * free_axes.size() + i]));
+            }
+        }
+    }
+
+    const double* rotation = pose_.rotation.coeffs().data();
+    if (optimization_problem.HasParameterBlock(rotation) && !optimization_problem.IsParameterBlockConstant(const_cast<double*>(rotation)))
+    {
+        double covariance_block[9];
+        if (covariance.getBlockInTangentSpace(rotation, rotation, covariance_block))
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                // The ceres quaternion tangent is half the physical rotation angle.
+                pose_sigma_[3 + i] = 2.0 * std::sqrt(std::max(0.0, covariance_block[i * 3 + i]));
+            }
+        }
+    }
+}
+
+void Sensor::clearUncertainties() noexcept
+{
+    pose_sigma_ = {};
+}
+
 std::optional<EstimatedPoseData> Sensor::estimatedPose(const Sensor& reference_sensor) const noexcept
 {
     if (reference_sensor.frame_id_ == frame_id_)
@@ -101,7 +153,7 @@ std::optional<EstimatedPoseData> Sensor::estimatedPose(const Sensor& reference_s
     const Eigen::Quaterniond this_sensor_to_vehicle = coordinateSystemRotationToVehicleCoordinates();
     pose_in_vehicle_coordinate_system.rotation = pose_in_vehicle_coordinate_system.rotation * this_sensor_to_vehicle;
 
-    return EstimatedPoseData{frame_id_, pose_, pose_in_vehicle_coordinate_system};
+    return EstimatedPoseData{frame_id_, pose_, pose_in_vehicle_coordinate_system, pose_sigma_};
 }
 
 /// Queries

@@ -4,6 +4,8 @@
   <!-- Subtracted from the GNSS altitudes to output orthometric instead of ellipsoidal heights -->
   <arg name="geoid_height" default="0.0"/>
 
+  <!-- To keep the optimization well-conditioned, the positions are published relative to a
+       local UTM origin, the first projected fix, which the GUIs apply automatically -->
   <node pkg="gnss_relative_measurement" type="navsat_to_local_utm" name="absolute_gnss_measurement"
         ns="sensor_calib" output="screen">
     <param name="frame_id" value="$(arg frame_id)"/>

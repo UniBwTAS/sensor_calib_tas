@@ -65,6 +65,9 @@
         <layout class="QHBoxLayout" name="horizontalLayout_3">
          <item>
           <widget class="QPushButton" name="load_from_file_button">
+           <property name="toolTip">
+            <string>Loads a .bin session or an image_measurements .json/.yaml (may take a while for large files).</string>
+           </property>
            <property name="sizePolicy">
             <sizepolicy hsizetype="Minimum" vsizetype="Minimum">
              <horstretch>0</horstretch>
@@ -127,15 +130,15 @@
    </item>
    <item>
     <widget class="QTabWidget" name="tabWidget">
-     <property name="toolTip">
-      <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Verification: Verify calibration results (or your initial calibration) for every sensor based on min/max/RMSE of the measurement residuals&lt;/p&gt;&lt;p&gt;Detection Status: Show if target is currently detected by the individual sensors&lt;/p&gt;&lt;p&gt;Residuals: Show all measurement residuals used in the optimization problem; uncheck &amp;quot;Use&amp;quot; to exclude measurement from optimization problem&lt;/p&gt;&lt;p&gt;Sensor Poses: Show current calibration results (or your initial calibration); update them by pressing &amp;quot;Solve&amp;quot;; copy or reset sensor pose by clicking right; set sensor pose constant by unchecking &amp;quot;Optimize&amp;quot;&lt;/p&gt;&lt;p&gt;Board Poses: Show current board poses; update them by pressing &amp;quot;Verfiy&amp;quot;; reset board pose (to intitial detection) by clicking right; set board pose constant by unchecking &amp;quot;Optimize&amp;quot;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
-     </property>
      <property name="currentIndex">
       <number>1</number>
      </property>
      <widget class="QWidget" name="tab">
       <attribute name="title">
        <string>Verification</string>
+      </attribute>
+      <attribute name="toolTip">
+       <string>Verify calibration results (or your initial calibration) for every sensor based on min/max/RMSE of the measurement residuals</string>
       </attribute>
       <layout class="QVBoxLayout" name="verticalLayout_2">
        <item>
@@ -162,6 +165,9 @@
      <widget class="QWidget" name="tab_4">
       <attribute name="title">
        <string>Measurements</string>
+      </attribute>
+      <attribute name="toolTip">
+       <string>Show if the target is currently detected by the individual sensors</string>
       </attribute>
       <layout class="QVBoxLayout" name="verticalLayout_6">
        <item>
@@ -224,6 +230,9 @@
       <attribute name="title">
        <string>Residuals</string>
       </attribute>
+      <attribute name="toolTip">
+       <string>Show all measurement residuals used in the optimization problem; uncheck &quot;Use&quot; to exclude a measurement from the optimization problem</string>
+      </attribute>
       <layout class="QVBoxLayout" name="verticalLayout_3">
        <item>
         <widget class="QTableView" name="residuals_table_view">
@@ -250,6 +259,9 @@
       <attribute name="title">
        <string>Sensor Poses</string>
       </attribute>
+      <attribute name="toolTip">
+       <string>Show current calibration results (or your initial calibration); update them by pressing &quot;Solve&quot;; copy or reset a sensor pose via right click; set a sensor pose constant by unchecking &quot;Optimize&quot;</string>
+      </attribute>
       <layout class="QVBoxLayout" name="verticalLayout_4">
        <item>
         <widget class="QTableView" name="sensor_poses_table_view">
@@ -273,12 +285,62 @@
       <attribute name="title">
        <string>Board Poses</string>
       </attribute>
+      <attribute name="toolTip">
+       <string>Show current board poses; update them by pressing &quot;Verify&quot;; reset a board pose (to its initial detection) via right click; set a board pose constant by unchecking &quot;Optimize&quot;</string>
+      </attribute>
       <layout class="QVBoxLayout" name="verticalLayout_5">
        <item>
         <widget class="QTableView" name="board_poses_table_view">
          <property name="editTriggers">
           <set>QAbstractItemView::NoEditTriggers</set>
          </property>
+         <property name="alternatingRowColors">
+          <bool>true</bool>
+         </property>
+         <property name="selectionMode">
+          <enum>QAbstractItemView::SingleSelection</enum>
+         </property>
+         <property name="selectionBehavior">
+          <enum>QAbstractItemView::SelectRows</enum>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="tab_intrinsics">
+      <attribute name="title">
+       <string>Intrinsics</string>
+      </attribute>
+      <attribute name="toolTip">
+       <string>Show current camera intrinsics (or your initial calibration); update them by pressing &quot;Solve&quot;; copy or reset intrinsics via right click; set K or D constant by unchecking &quot;Optimize&quot;; capture handheld board snapshots with auto-capture</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="verticalLayout_intrinsics">
+       <item>
+        <layout class="QHBoxLayout" name="intrinsicsButtonsLayout">
+         <item>
+          <widget class="QPushButton" name="auto_measure_button">
+           <property name="text">
+            <string>Start auto-capture</string>
+           </property>
+           <property name="checkable">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="write_camera_info_yaml_button">
+           <property name="toolTip">
+            <string>Updates camera_matrix, distortion_model, distortion_coefficients, and projection_matrix in the camera_info yaml file configured per camera (yaml_file) in the chosen directory and creates missing files</string>
+           </property>
+           <property name="text">
+            <string>Write yaml</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <widget class="QTableView" name="intrinsics_table_view">
          <property name="alternatingRowColors">
           <bool>true</bool>
          </property>
@@ -404,6 +466,20 @@
           </property>
           <property name="icon">
            <iconset theme="edit-undo">
+            <normaloff>.</normaloff>.</iconset>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="compute_uncertainties_button">
+          <property name="toolTip">
+           <string>Computes sigmas for all free parameters (may take a while). Sigmas appear next to the pose values and in the Intrinsics tab.</string>
+          </property>
+          <property name="text">
+           <string>Compute uncertainties</string>
+          </property>
+          <property name="icon">
+           <iconset theme="office-chart-area">
             <normaloff>.</normaloff>.</iconset>
           </property>
          </widget>

@@ -15,6 +15,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -59,6 +60,7 @@ class SensorCalib
 
     /// Inputs
     void handleMeasureRequest(bool new_board_pose, double now_sec) noexcept;
+    void handleAutoMeasureTick(double now_sec) noexcept;
     void handleRemoveLastMeasurementRequest() noexcept;
     void handleSolveRequest() noexcept;
     void handleVerifyRequest() noexcept;
@@ -80,6 +82,13 @@ class SensorCalib
                                          bool optimize_translation_y,
                                          bool optimize_translation_z,
                                          bool optimize_rotation) noexcept;
+    void handleOptimizeIntrinsicsRequest(const FrameID& frame_id,
+                                         const std::string& camera_model,
+                                         bool optimize_k,
+                                         bool optimize_d) noexcept;
+    void handleResetIntrinsicsRequest(const FrameID& frame_id, IntrinsicsResetMode mode) noexcept;
+    void handleComputeUncertaintiesRequest() noexcept;
+    bool writeCameraInfoYaml(const std::string& directory) noexcept;
     void handleVisualizedMeasurementRequest(int measurement_idx, int measurement_id) noexcept;
     /// Outputs
     bool saveToFile(const std::string& path) const noexcept;
@@ -95,15 +104,20 @@ class SensorCalib
         ar & boards_;
         ar & sensors_;
         ar & num_board_poses_;
+        ar & handheld_snapshot_counts_;
     }
 
     template<typename Archive>
-    void load(Archive& ar, const unsigned int /*version*/)
+    void load(Archive& ar, const unsigned int version)
     {
         ar & reference_frame_id_;
         ar & boards_;
         ar & sensors_;
         ar & num_board_poses_;
+        if (version >= 2)
+        {
+            ar & handheld_snapshot_counts_;
+        }
         bindSensorLoggers();
     }
 
@@ -111,6 +125,7 @@ class SensorCalib
 
     FrameID reference_frame_id_;
     std::map<BoardID, Board> boards_;
+    std::map<BoardID, Board> config_boards_;
     int num_board_poses_{0};
     std::map<FrameID, std::unique_ptr<Sensor>> sensors_;
     SensorCalibConfig config_;
@@ -122,6 +137,9 @@ class SensorCalib
     bool measurements_changed_{true};
     bool residuals_changed_{false};
     bool debug_view_changed_{true};
+    bool intrinsics_changed_{true};
+    std::map<FrameID, std::size_t> handheld_snapshot_counts_;
+    bool suppress_status_{false};
     CalibrationResidualData residual_data_;
     std::string status_msg_{"Idle"};
     Logger logger_;
@@ -134,13 +152,23 @@ class SensorCalib
     void initBoardPoses() noexcept;
 
     /// Inputs
-    void measure(bool new_board_pose, double now_sec) noexcept;
+    void measure(bool new_board_pose, double now_sec, bool handheld_only = false) noexcept;
+    void splitHandheldMeasurements(MeasurementIndex shared_idx, std::size_t& num_splits) noexcept;
+    void discardSharedMeasurementAfterSplit(MeasurementIndex shared_idx, std::size_t num_splits) noexcept;
     void deleteLastMeasurement() noexcept;
-    void importSaved(SensorCalib other) noexcept;
+    bool importSaved(SensorCalib other) noexcept;
+    bool mergeSaved(SensorCalib other) noexcept;
 
     /// Calibration
+    std::map<FrameID, MeasurementResidualBlocks> buildProblem(ceres::Problem& optimization_problem,
+                                                              bool solve) noexcept;
     void calibrate(bool solve) noexcept;
     void verify() noexcept;
+    void computeUncertainties(ceres::Problem& optimization_problem) noexcept;
+    std::vector<std::set<FrameID>> unanchoredPoseComponents(ceres::Problem& optimization_problem) const noexcept;
+    void clearUncertainties() noexcept;
+    void invalidateUncertainties() noexcept;
+    void mergeConfigBoards() noexcept;
 
     /// Outputs
     std::vector<EstimatedPoseData> sensorPoses(bool initial) const noexcept;
@@ -165,4 +193,4 @@ class CeresIterationCallback : public ceres::IterationCallback
     SensorCalib& sensor_calib_;
 };
 
-BOOST_CLASS_VERSION(SensorCalib, 1)
+BOOST_CLASS_VERSION(SensorCalib, 2)

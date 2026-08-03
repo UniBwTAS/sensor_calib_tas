@@ -23,7 +23,11 @@
 #include <tf2_ros/transform_listener.h>
 #include <visualization_msgs/Marker.h>
 
+#include <sensor_calib_msgs/CameraIntrinsicsStates.h>
 #include <sensor_calib_msgs/MeasurementIndex.h>
+#include <sensor_calib_msgs/OptimizeIntrinsicsArray.h>
+#include <sensor_calib_msgs/PoseUncertainty.h>
+#include <sensor_calib_msgs/ResetIntrinsics.h>
 #include <sensor_calib_msgs/OptimizeSensorPoses.h>
 #include <sensor_calib_msgs/Reset.h>
 #include <sensor_calib_msgs/ResidualGroup.h>
@@ -46,10 +50,16 @@ class SensorCalibROS
     void resetSensorPoseRequest(const sensor_calib_msgs::Reset::ConstPtr&) noexcept;
     void resetBoardPoseRequest(const sensor_calib_msgs::Reset::ConstPtr&) noexcept;
     void previewRequest(const std_msgs::Bool::ConstPtr&) noexcept;
+    bool preview_active_{false};
     void updateUsedMeasurements(const sensor_calib_msgs::UseResiduals::ConstPtr&) noexcept;
     void updateOptimizedSensorPoses(const sensor_calib_msgs::OptimizeSensorPoses::ConstPtr&) noexcept;
+    void updateOptimizedIntrinsics(const sensor_calib_msgs::OptimizeIntrinsicsArray::ConstPtr&) noexcept;
+    void resetIntrinsicsRequest(const sensor_calib_msgs::ResetIntrinsics::ConstPtr&) noexcept;
+    void computeUncertaintiesRequest(const std_msgs::Empty::ConstPtr&) noexcept;
+    void writeCameraInfoYamlRequest(const std_msgs::String::ConstPtr& msg) noexcept;
+    void autoMeasureRequest(const std_msgs::Bool::ConstPtr& msg) noexcept;
     void updateVisualizedMeasurement(const sensor_calib_msgs::MeasurementIndex::ConstPtr&) noexcept;
-    void saveToFileRequest(const std_msgs::String::ConstPtr& msg) const noexcept;
+    void saveToFileRequest(const std_msgs::String::ConstPtr& msg) noexcept;
     void loadFromFileRequest(const std_msgs::String::ConstPtr& msg) noexcept;
 
     /// Outputs
@@ -65,6 +75,7 @@ class SensorCalibROS
     std::map<BoardID, Board> loadBoardsFromParameters(const std::map<FrameID, std::unique_ptr<Sensor>>& sensors) const;
     void initPublishers() noexcept;
     void initSensorSubscriptions() noexcept;
+    void updateCalibratedPreviewSubscriptions() noexcept;
     void initRequestSubscriptions() noexcept;
 
     /// Outputs
@@ -93,9 +104,14 @@ class SensorCalibROS
     ros::Publisher marker_pub_;
     ros::Publisher detection_status_pub_;
     ros::Publisher measurement_indices_pub_;
+    ros::Publisher intrinsics_pub_;
+    bool auto_measure_active_{false};
+    ros::Timer auto_measure_timer_;
     mutable std::map<FrameID, ros::Publisher> debug_image_publishers_;
 
     int tf_init_attempts_{50};
+
+    std::string yaml_dir_;
     tf2_ros::Buffer tf_buffer_;
     tf2_ros::TransformListener tf_listener_{tf_buffer_};
     tf2_ros::StaticTransformBroadcaster static_transform_broadcaster_;
@@ -103,7 +119,9 @@ class SensorCalibROS
 
     ros::NodeHandle nh_;
     std::vector<ros::Subscriber> sensor_subscribers_;
+    std::vector<ros::Subscriber> preview_image_subscribers_;
     std::vector<ros::Subscriber> request_subscribers_;
     dynamic_reconfigure::Server<extrinsic_sensor_calib::ExtrinsicSensorCalibConfig> reconfigure_server_;
     std::map<FrameID, std::string> detector_topics_;
+    std::map<FrameID, std::string> image_topics_;
 };

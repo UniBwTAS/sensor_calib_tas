@@ -25,6 +25,7 @@ cameras:
     sigma: 0.2
   - frame_id: sensor/camera/windshield/nir
     detector_topic: /sensor_calib/apriltag_detector_jai_nir/detections
+    image_topic: /sensor/camera/windshield/nir/image_raw
     sigma: 0.2
 
 radars:

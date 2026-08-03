@@ -1,8 +1,9 @@
-# An Extrinsic Sensor Calibration Framework for Precise Probabilistic Joint Calibration of Camera, LiDAR, Radar, and GNSS-Based Navigation Systems
+# A Sensor Calibration Framework for Precise Probabilistic Joint Calibration of Sensor Extrinsics and Camera Intrinsics with Georeferencing for Camera–LiDAR–Radar–GNSS Sensor Suites
 
 **sensor\_calib\_tas** provides:
 
 - A ROS-based calibration tool for the 6D joint calibration of cameras, LiDAR sensors, radar sensors, and GNSS-based navigation systems
+- Joint estimation of the camera intrinsics within the same optimization
 - An accompanying GUI for measurement recording, calibration, and verification
 - ROS packages for detecting the calibration target using various sensors (including sparse and tilted LiDAR sensors and 4D high definition radar sensors)
 
@@ -13,11 +14,26 @@
 ## Branches
 
 - `itsc2025`: original ROS 1 version from ITSC 2025.
-- `master`: active development branch. Extends the framework with GNSS-based navigation systems (IROS 2026). The same source tree builds for both ROS 1 (catkin) and ROS 2 (colcon). Partly LLM-assisted.
+- `iros2026`: extends the framework with GNSS-based navigation systems (IROS 2026). The same source tree builds for both ROS 1 (catkin) and ROS 2 (colcon). Partly LLM-assisted.
+- `master`: active development branch. Additionally estimates the camera intrinsics jointly with the extrinsic calibration (IEEE Sensors Journal). Partly LLM-assisted.
 
 ## Citation
 
 If you use this code, please cite the relevant paper(s).
+
+The whole framework including the intrinsics extension — **IEEE Sensors Journal**:
+
+- B. Forkel, P. Berthold, and M. Maehlisch, “Joint Probabilistic Calibration of Sensor Extrinsics and Camera Intrinsics with Georeferencing for Camera–LiDAR–Radar–GNSS Sensor Suites”, IEEE Sensors Journal, 2026.
+
+```
+@Article{Forkel2026_JointCalibrationIntrinsics,
+  author  = {Bianca Forkel AND Philipp Berthold AND Mirko Maehlisch},
+  journal = {IEEE Sensors Journal},
+  title   = {{Joint Probabilistic Calibration of Sensor Extrinsics and Camera Intrinsics with Georeferencing for Camera--LiDAR--Radar--GNSS Sensor Suites}},
+  year    = {2026},
+  doi     = {10.1109/JSEN.2026.3755652}
+}
+```
 
 The original framework — **ITSC 2025**:
 
@@ -28,7 +44,9 @@ The original framework — **ITSC 2025**:
   author    = {Bianca Forkel AND Philipp Berthold AND Mirko Maehlisch},
   booktitle = {Proceedings of IEEE International Conference on Intelligent Transportation Systems (ITSC)},
   title     = {{An Extrinsic Sensor Calibration Framework for Precise Probabilistic Joint Calibration of Camera, LiDAR, and Radar}},
-  year      = {2025}
+  year      = {2025},
+  pages     = {3538--3545},
+  doi       = {10.1109/ITSC60802.2025.11423736}
 }
 ```
 
@@ -47,7 +65,7 @@ The GNSS extension — **IROS 2026**:
 
 ## Abstract
 
-Accurate sensor data fusion requires accurate knowledge of the sensors' relative mounting poses. To calibrate the sensor setup of autonomous vehicles, we propose a tool for the joint 6D extrinsic calibration of cameras, LiDAR sensors, radar sensors, and GNSS-based navigation systems. Our optimization-based method achieves high accuracy by probabilistically accounting for measurement uncertainties and employing an advanced calibration target. In addition to optimized visual markers and geometric features detectable by cameras and LiDAR sensors, the calibration target includes a radar Doppler simulator and multiple GNSS antennas. The Doppler simulator enables radar sensors to detect the calibration target with high accuracy and unambiguity, while the GNSS antennas let the vehicle's GNSS-based navigation system estimate the target pose: their absolute positions are converted into relative measurements with respect to the navigation system and incorporated into the joint optimization. Because the framework supports arbitrary reference frames, including global coordinate systems such as UTM, it enables consistent georeferenced calibration of complete sensor suites. The proposed calibration tool is quantitatively evaluated on real-world data and released as an open-source ROS 1/2 package.
+Fusing the data of multiple sensors of an automotive or robotic system requires accurate knowledge of their relative mounting poses and, for cameras, of the intrinsic parameters. We propose a framework that jointly calibrates the extrinsics of cameras, LiDAR sensors, radar sensors, and GNSS-based navigation systems together with the camera intrinsics. By probabilistically accounting for sensor- and dimension-specific measurement uncertainties and employing a multi-modal calibration target, it aligns all measurements in a single non-linear least-squares problem, yielding a maximum-likelihood estimate of all sensor and target poses and the camera intrinsics under the assumed measurement models. The joint estimation of the camera intrinsics not only eliminates the need for a separate intrinsic calibration, but also keeps intrinsic parameter errors from biasing the mounting poses. Our advanced calibration target combines visual markers for cameras and geometric features for LiDAR sensors with a radar Doppler simulator as an unambiguous and precise radar reference and multiple RTK-GNSS antennas for 6D target pose estimation by GNSS-based navigation systems. For the camera intrinsics, the LiDAR, radar, and GNSS observations of the multi-modal target supply metric scale, whereas additional observations of a handheld target provide image-plane coverage. Due to the GNSS measurements, all sensor poses can also be expressed in global coordinates, enabling georeferenced calibration and multi-platform alignment. The proposed approach is validated in real-world experiments, including comparisons against external references, ablation studies, and a covariance-based sensitivity analysis. Our calibration tool is released as an open-source ROS (1 and 2) package with graphical user interfaces.
 
 ## Calibration Target
 
@@ -191,8 +209,55 @@ Hover over the buttons and tabs in the GUI to see tooltips describing their func
 
 ## GUI
 
-<img width="1920" height="1200" alt="rqt" src=".github/images/rqt.jpg" />
-<img width="1920" height="1200" alt="rviz" src=".github/images/rviz.png" />
+<img alt="rqt" src=".github/images/rqt.jpg" />
+<img alt="rviz" src=".github/images/rviz.png" />
+
+### Foxglove / Lichtblick panel
+
+The calibration can also be driven from a panel inside [Foxglove Studio](https://foxglove.dev/) or [Lichtblick](https://github.com/lichtblick-suite/lichtblick) instead of *rqt*. An extension containing that panel can be found in [`foxglove_panel/`](foxglove_panel/).
+
+<img alt="foxglove" src=".github/images/foxglove.jpg" />
+
+Build the extension:
+
+```bash
+cd foxglove_panel
+npm install
+npm run package       # → unibwtas.extrinsic_sensor_calib-<version>.foxe
+```
+
+Then drag the `.foxe` onto Foxglove/Lichtblick (or run `npm run local-install`) and add the panel via *Add panel → Extrinsic Sensor Calib (TAS)*. A layout for the demo is provided in [`foxglove_panel/extrinsic_sensor_calib_layout.json`](foxglove_panel/extrinsic_sensor_calib_layout.json) — import it via *Layout → Import from file*.
+
+The viewer connects to ROS through a `foxglove_bridge`:
+```bash
+sudo apt install ros-$ROS_DISTRO-foxglove-bridge
+
+# ROS 1
+roslaunch foxglove_bridge foxglove_bridge.launch
+
+# ROS 2
+ros2 launch foxglove_bridge foxglove_bridge_launch.xml
+```
+The default bridge launch already includes the required `parameters`, `parametersSubscribe`, and `services` capabilities — if you run a custom bridge configuration, make sure they stay enabled.
+
+## Camera Intrinsics
+
+Beyond the extrinsic calibration, the tool jointly estimates the intrinsic parameters of the cameras (`plumb_bob` or `rational_polynomial` model) in the same optimization. No prior intrinsic calibration is required: the intrinsics are initialized from `camera_info` if available, or trivially from the configured field of view at the first measurement. To enable image-plane coverage and close-range observations, we use an additional, handheld calibration target. Snapshots of it complement the observations of the static calibration target, which supply the metric scale.
+
+<img width="40%" alt="handheld_target" src=".github/images/handheld_board.jpg"/>
+
+Our handheld target is a rigid board with a dense AprilTag grid: 8x13 tags of the 36h11 family on a 0.8m x 0.5m aluminum composite board. Like the main calibration target, it is fully configurable in the board configuration, so any rigid AprilTag arrangement works.
+
+To record snapshots, enable *Start auto-capture* in the *Intrinsics* tab and move the board through the field of view of the cameras.
+
+Moreover, the *Intrinsics* tab of the GUI lets you
+
+- select the camera model and choose per camera whether K and D are optimized,
+- inspect the current intrinsics with their sigmas (after *Compute uncertainties*),
+- copy the intrinsics or reset them via right click, and
+- export `camera_info` yaml files for all calibrated cameras with *Write yaml*.
+
+While *Preview* is active, the tool additionally publishes the rectified live image of every camera on `<camera_topic>/calibrated/image` together with a matching `camera_info`. Combined with the previewed sensor poses on *tf*, this allows projecting the LiDAR point cloud into the rectified camera image, for example in an *rviz* camera display, to check the calibration.
 
 ## Package Structure
 
@@ -213,7 +278,7 @@ To configure your own sensor setup:
 
 1. **Sensor list.** Create a YAML file (e.g. `extrinsic_sensor_calib/config/sensor_config_<vehicle>.yaml`) listing all sensors to be calibrated. Specify
    - `reference_frame` (frame id of the sensor to calibrate all other sensors to, or a global coordinate frame, see below)
-   - `cameras` with `frame_id`, `detector_topic`, `rectified` (true/false), `sigma` (expected measurement noise in pixels)
+   - `cameras` with `frame_id`, `detector_topic`, `rectified` (true/false), `sigma` (expected measurement noise in pixels). Optional for the intrinsics calibration: `fov_deg` or `focal_length_mm` and `pixel_size_um` (datasheet values for the trivial initialization), `camera_topic` (base topic of the camera, default `/<frame_id>`), `yaml_file` (the camera_info yaml file updated by *Write yaml*, relative to the directory chosen in the GUI or to the `yaml_dir` parameter), and `image_topic` (image stream used for the calibrated preview, default `<camera_topic>/image_color`)
    - `lidars` with `frame_id`, `detector_topic`, `sigma_x`, `sigma_y`, `sigma_z`
    - `radars` with `frame_id`, `detector_topic`, `sigma_range`, `sigma_azimuth`, `sigma_elevation`
    - `gnss` with `frame_id`, `detector_topic`, `sigma_x`, `sigma_y`, `sigma_z`
@@ -250,11 +315,9 @@ To configure your own sensor setup:
        sigma_z: 0.02
    ```
 
-   **Georeferenced calibration (UTM reference frame).** The reference frame is not restricted to a sensor coordinate system. With `reference_frame: local_utm`, all sensor poses are calibrated in a global coordinate frame, anchored by the GNSS antennas on the calibration board. Launch the `navsat_to_local_utm` node (`launch/ros1/gnss_absolute_measurement.launch` or `launch/ros2/gnss_absolute_measurement.launch.xml`) to obtain absolute GNSS measurements. They enter the calibration as a `gnss` sensor whose `frame_id` is the global frame:
+   **Georeferenced calibration.** To georeference the calibration, add the GNSS receivers of the calibration board as one additional `gnss` sensor whose `frame_id` is `local_utm`, a UTM frame shifted by a local origin. Launch the `navsat_to_local_utm` node (`launch/ros1/gnss_absolute_measurement.launch` or `launch/ros2/gnss_absolute_measurement.launch.xml`) to obtain the corresponding measurements:
 
    ```yaml
-   reference_frame: local_utm
-
    gnss:
      - frame_id: local_utm
        detector_topic: /sensor_calib/absolute_gnss_measurement/positions
@@ -263,7 +326,7 @@ To configure your own sensor setup:
        sigma_z: 0.02
    ```
 
-   To keep the optimization well-conditioned, the node publishes the antenna positions relative to a local UTM origin, the first projected antenna fix. The GUIs display the absolute UTM coordinates of every sensor pose. In addition, the node broadcasts a static transform from `utm` to `local_utm`.
+   The transformation to the global frame is estimated jointly with the sensor poses, and the GUIs offer *UTM coordinates* and *WGS84* views and copy options that express every sensor pose in absolute UTM coordinates or in latitude, longitude, and altitude (yaw referring to grid north or true north, respectively). Altitudes are ellipsoidal heights as in `NavSatFix`; set the `geoid_height` launch argument to obtain orthometric heights. If georeferenced pose uncertainties are needed, the global frame can directly serve as the reference frame (`reference_frame: local_utm`).
 
 2. **Launch file.** Create a launch file based on `extrinsic_sensor_calib/launch/ros1/calibrate_mucar3.launch` (or `launch/ros2/calibrate_mucar3.launch.xml`):
 
@@ -341,7 +404,7 @@ To configure your own sensor setup:
      <param from="$(find-pkg-share extrinsic_sensor_calib)/config/parameter_config_ros2.yaml"/>
    </node>
    ```
-  
+
 ## Custom Calibration Target Configuration
 
 To configure a custom calibration target, modify `extrinsic_sensor_calib/config/board_config.yaml`.
@@ -353,6 +416,7 @@ For each calibration target add:
 - lidar_reference_points (if applicable) with id, radius, x, y, z
 - radar_targets (if applicable) with id, speed, x, y, z
 - gnss_antennas (if applicable) with id, x, y, z, size
+- handheld (optional, default false): marks the board as a handheld target for the camera intrinsics calibration. Its pose is estimated separately for every snapshot, and *Start auto-capture* records snapshots of it automatically.
 
 We assume the origin of the board coordinate system in its center, with the x axis pointing right, the y axis pointing up, and the z axis pointing towards the vehicle.
 
@@ -387,6 +451,18 @@ boards:
           { id: 6502, x: 0.61, y: 0.6645, z: -0.1615, size: 0.152 }, # top_right
           { id: 6503, x: -0.0235, y: -0.759, z: -0.071, size: 0.152 }, # bot
         ]
+    },
+    {
+      name: 'april_grid',
+      width: 0.8,
+      height: 0.5,
+      handheld: true, # camera intrinsics target
+      layout: # AprilTags
+        [
+          { id: 250, size: 0.045, x: 0.00, y: 0.00, z: 0.0 },
+          { id: 251, size: 0.045, x: 0.06, y: 0.00, z: 0.0 },
+          # ...
+        ],
     },
   ]
 ```

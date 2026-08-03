@@ -13,6 +13,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <optional>
 #include <string>
@@ -26,6 +27,8 @@
 
 #include "../board.h"
 #include "../types.h"
+
+class NormalEquationsCovariance;
 
 class Sensor
 {
@@ -68,9 +71,16 @@ class Sensor
     virtual std::size_t popLastMeasurement(MeasurementIndex measurement_idx) noexcept = 0;
     virtual void eraseMeasurementIndex(MeasurementIndex measurement_idx) noexcept = 0;
     virtual std::vector<MeasurementIndexData> measurementIndices() const noexcept = 0;
+    virtual std::vector<std::string> measurementNames() const noexcept = 0;
+    virtual bool splitLastMeasurement(MeasurementIndex from_idx, const BoardID& board_id, MeasurementIndex to_idx) noexcept = 0;
 
     /// Calibration
-    virtual void addParameterBlocks(ceres::Problem& optimization_problem, bool set_sensor_pose_constant) noexcept;
+    virtual void addParameterBlocks(ceres::Problem& optimization_problem,
+                                    bool set_sensor_pose_constant,
+                                    bool set_intrinsics_constant) noexcept;
+    virtual void extractUncertainties(NormalEquationsCovariance& covariance,
+                                      ceres::Problem& optimization_problem) noexcept;
+    virtual void clearUncertainties() noexcept;
     virtual MeasurementResidualBlocks
     addResidualBlocks(ceres::Problem& optimization_problem, std::map<BoardID, Board>& boards, bool solve) noexcept = 0;
     virtual SensorResidualData evaluateResiduals(ceres::Problem& optimization_problem,
@@ -132,6 +142,7 @@ class Sensor
     Pose initial_pose_;
     OptimizePoseConfig optimize_pose_;
     std::map<std::string, bool> measurement_usage_;
+    std::array<double, 6> pose_sigma_{};
 
   protected:
     /// Helpers
@@ -184,6 +195,10 @@ class TypedSensor : public Sensor
     std::size_t popLastMeasurement(MeasurementIndex measurement_idx) noexcept override;
     void eraseMeasurementIndex(MeasurementIndex measurement_idx) noexcept override;
     std::vector<MeasurementIndexData> measurementIndices() const noexcept override;
+    std::vector<std::string> measurementNames() const noexcept override;
+    bool splitLastMeasurement(MeasurementIndex from_idx,
+                              const BoardID& board_id,
+                              MeasurementIndex to_idx) noexcept override;
 
     /// Queries
     std::pair<double, std::size_t> currentDetectionStatus() const noexcept override;
@@ -260,6 +275,7 @@ bool TypedSensor<Measurement, Detection>::hasMeasurements() const noexcept
     return !measurements_.empty();
 }
 
+
 template<typename Measurement, typename Detection>
 void TypedSensor<Measurement, Detection>::mergeMeasurementsFrom(const Sensor& other,
                                                                 const MeasurementIndex measurement_idx_offset) noexcept
@@ -285,7 +301,12 @@ void TypedSensor<Measurement, Detection>::appendEmptyMeasurements(const Measurem
     for (int idx = 0; idx < num_measurement_indices; ++idx)
     {
         measurements_[idx + measurement_idx_offset].push_back(Measurement{});
-        log(LogLevel::Warn, "IO", "Added empty measurement for '" + frame_id_ + "'.");
+    }
+    if (num_measurement_indices > 0)
+    {
+        log(LogLevel::Warn,
+            "IO",
+            "Added " + std::to_string(num_measurement_indices) + " empty measurements for '" + frame_id_ + "'.");
     }
 }
 
@@ -331,6 +352,47 @@ std::vector<MeasurementIndexData> TypedSensor<Measurement, Detection>::measureme
     }
 
     return measurement_indices;
+}
+
+template<typename Measurement, typename Detection>
+std::vector<std::string> TypedSensor<Measurement, Detection>::measurementNames() const noexcept
+{
+    std::vector<std::string> names;
+    for (const auto& [measurement_idx, measurements_for_idx] : measurements_)
+    {
+        for (std::size_t id = 0; id < measurements_for_idx.size(); ++id)
+        {
+            for (const auto& board_elem : measurements_for_idx[id].detections)
+            {
+                names.push_back(measurementName(board_elem.first, measurement_idx, id));
+            }
+        }
+    }
+    return names;
+}
+
+template<typename Measurement, typename Detection>
+bool TypedSensor<Measurement, Detection>::splitLastMeasurement(const MeasurementIndex from_idx,
+                                                               const BoardID& board_id,
+                                                               const MeasurementIndex to_idx) noexcept
+{
+    if (!measurements_.count(from_idx) || measurements_.at(from_idx).empty())
+    {
+        return false;
+    }
+
+    Measurement& source = measurements_.at(from_idx).back();
+    const auto board_elem = source.detections.find(board_id);
+    if (board_elem == source.detections.end() || board_elem->second.empty())
+    {
+        return false;
+    }
+
+    Measurement split;
+    split.detections[board_id] = std::move(board_elem->second);
+    source.detections.erase(board_elem);
+    measurements_[to_idx].push_back(std::move(split));
+    return true;
 }
 
 template<typename Measurement, typename Detection>

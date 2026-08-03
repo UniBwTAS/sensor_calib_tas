@@ -1,0 +1,424 @@
+{
+  "configById": {
+    "extrinsic_sensor_calib.Extrinsic Sensor Calib (TAS)!ouigi8": {},
+    "3D!18i6zy7": {
+      "layers": {
+        "845139cb-26bc-40b3-8161-8ab60af4baf5": {
+          "visible": true,
+          "frameLocked": true,
+          "label": "Grid",
+          "instanceId": "845139cb-26bc-40b3-8161-8ab60af4baf5",
+          "layerId": "foxglove.Grid",
+          "size": 10,
+          "divisions": 10,
+          "lineWidth": 1,
+          "color": "#248eff",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "order": 1
+        }
+      },
+      "cameraState": {
+        "perspective": true,
+        "distance": 6.147137354500302,
+        "phi": 63.61111111111169,
+        "thetaOffset": 126.66666666666686,
+        "targetOffset": [
+          2.618993088331832,
+          -3.0440106207677355,
+          -1.814666643140509e-17
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.5,
+        "far": 5000
+      },
+      "followMode": "follow-pose",
+      "scene": {
+        "transforms": {
+          "visible": true,
+          "labelSize": 0.05,
+          "lineWidth": 0
+        }
+      },
+      "transforms": {
+        "frame:vehicle/rear_axis": {
+          "visible": false
+        },
+        "frame:odom": {
+          "visible": false
+        },
+        "frame:base_link": {
+          "visible": false
+        },
+        "frame:base_link_ground": {
+          "visible": false
+        },
+        "frame:sensor/camera/roof/ir/world": {
+          "visible": false
+        },
+        "frame:sensor/camera/roof/ir": {
+          "visible": false
+        },
+        "frame:sensor/ins/oxts": {
+          "visible": false
+        },
+        "frame:sensor/lidar/hdl64_roof": {
+          "visible": false
+        },
+        "frame:sensor/lidar/hdl64_roof/rotating_head": {
+          "visible": false
+        },
+        "frame:sensor/lidar/vls128_roof": {
+          "visible": true
+        },
+        "frame:sensor/camera/marveye/rotation_point": {
+          "visible": false
+        },
+        "frame:sensor/camera/surround/back/world": {
+          "visible": false
+        },
+        "frame:sensor/camera/surround/back": {
+          "visible": false
+        },
+        "frame:sensor/camera/surround/front/world": {
+          "visible": false
+        },
+        "frame:sensor/camera/surround/front": {
+          "visible": true
+        },
+        "frame:sensor/camera/surround/left/world": {
+          "visible": false
+        },
+        "frame:sensor/camera/surround/left": {
+          "visible": false
+        },
+        "frame:sensor/camera/surround/right/world": {
+          "visible": false
+        },
+        "frame:sensor/camera/surround/right": {
+          "visible": true
+        },
+        "frame:sensor/camera/windshield/nir/world": {
+          "visible": false
+        },
+        "frame:sensor/camera/windshield/nir": {
+          "visible": false
+        },
+        "frame:sensor/camera/windshield/vis/world": {
+          "visible": false
+        },
+        "frame:sensor/camera/windshield/vis": {
+          "visible": false
+        },
+        "frame:sensor/lidar/os32_left/os_sensor": {
+          "visible": false
+        },
+        "frame:sensor/lidar/os32_right/os_sensor": {
+          "visible": false
+        },
+        "frame:sensor/odometry/base": {
+          "visible": false
+        },
+        "frame:sensor/radar/umrr/21": {
+          "visible": false
+        },
+        "frame:sensor/radar/umrr/31": {
+          "visible": false
+        },
+        "frame:sensor/radar/umrr/32": {
+          "visible": false
+        },
+        "frame:sensor/radar/umrr/33": {
+          "visible": false
+        },
+        "frame:sensor/radar/umrr/34": {
+          "visible": false
+        },
+        "frame:sensor/radar/umrr/35": {
+          "visible": false
+        },
+        "frame:vehicle/center_of_gravity": {
+          "visible": false
+        },
+        "frame:vehicle/chassis": {
+          "visible": false
+        },
+        "frame:sensor/camera/marveye/rotating_head": {
+          "visible": false
+        },
+        "frame:sensor/camera/marveye/left/world": {
+          "visible": false
+        },
+        "frame:sensor/camera/marveye/left": {
+          "visible": false
+        },
+        "frame:sensor/camera/marveye/nir_left/world": {
+          "visible": false
+        },
+        "frame:sensor/camera/marveye/nir_left": {
+          "visible": false
+        },
+        "frame:sensor/camera/marveye/nir_right/world": {
+          "visible": false
+        },
+        "frame:sensor/camera/marveye/nir_right": {
+          "visible": false
+        },
+        "frame:sensor/camera/marveye/right/world": {
+          "visible": false
+        },
+        "frame:sensor/camera/marveye/right": {
+          "visible": false
+        },
+        "frame:sensor/camera/marveye/tele/mirror": {
+          "visible": false
+        },
+        "frame:sensor/camera/marveye/tele/world": {
+          "visible": false
+        },
+        "frame:sensor/camera/marveye/tele": {
+          "visible": false
+        },
+        "frame:utm_fix": {
+          "visible": false
+        },
+        "frame:utm": {
+          "visible": false
+        },
+        "frame:vehicle/wheel/front_left/air_suspension": {
+          "visible": false
+        },
+        "frame:vehicle/wheel/front_left/steer": {
+          "visible": false
+        },
+        "frame:vehicle/wheel/front_left": {
+          "visible": false
+        },
+        "frame:vehicle/wheel/front_right/air_suspension": {
+          "visible": false
+        },
+        "frame:vehicle/wheel/front_right/steer": {
+          "visible": false
+        },
+        "frame:vehicle/wheel/front_right": {
+          "visible": false
+        },
+        "frame:vehicle/wheel/rear_left/air_suspension": {
+          "visible": false
+        },
+        "frame:vehicle/wheel/rear_left/steer": {
+          "visible": false
+        },
+        "frame:vehicle/wheel/rear_left": {
+          "visible": false
+        },
+        "frame:vehicle/wheel/rear_right/air_suspension": {
+          "visible": false
+        },
+        "frame:vehicle/wheel/rear_right/steer": {
+          "visible": false
+        },
+        "frame:vehicle/wheel/rear_right": {
+          "visible": false
+        },
+        "frame:sensor/camera/surround/front_calibrated": {
+          "visible": false
+        },
+        "frame:sensor/camera/surround/right_calibrated": {
+          "visible": false
+        },
+        "frame:sensor/radar/umrr/32_calibrated": {
+          "visible": false
+        },
+        "frame:sensor/radar/umrr/35_calibrated": {
+          "visible": false
+        },
+        "frame:circle_board_000": {
+          "visible": false
+        },
+        "frame:sensor/camera/surround/front_calibrated_tas": {
+          "visible": false
+        },
+        "frame:sensor/camera/surround/right_calibrated_tas": {
+          "visible": false
+        },
+        "frame:hole_board": {
+          "visible": false
+        },
+        "frame:hole_board_sensor/lidar/vls128_roof": {
+          "visible": false
+        },
+        "frame:": {
+          "visible": false
+        }
+      },
+      "topics": {
+        "/sensor_calib/hole_pattern_detector_vls128/debug_markers": {
+          "visible": true
+        },
+        "/sensor_calib/hole_pattern_detector_vls128/detection_markers_array": {
+          "visible": true
+        },
+        "/sensor_calib/hole_pattern_detector_vls128/pointcloud_xyz_filtered": {
+          "visible": true,
+          "colorField": "z",
+          "colorMode": "colormap",
+          "colorMap": "turbo"
+        },
+        "/sensor_calib/hole_pattern_detector_vls128/segmented_board": {
+          "visible": true,
+          "colorField": "z",
+          "colorMode": "colormap",
+          "colorMap": "turbo",
+          "pointSize": 3
+        },
+        "/sensor_calib/extrinsic_sensor_calib/debug_markers_array": {
+          "visible": false
+        },
+        "/sensor_calib/doppler_simulator_detector_umrr/detection_markers": {
+          "visible": true
+        }
+      },
+      "publish": {
+        "type": "point",
+        "poseTopic": "/move_base_simple/goal",
+        "pointTopic": "/clicked_point",
+        "poseEstimateTopic": "/initialpose",
+        "poseEstimateXDeviation": 0.5,
+        "poseEstimateYDeviation": 0.5,
+        "poseEstimateThetaDeviation": 0.26179939
+      },
+      "synchronize": false,
+      "imageMode": {}
+    },
+    "Image!30ahuz3": {
+      "cameraState": {
+        "distance": 20,
+        "perspective": true,
+        "phi": 60,
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "thetaOffset": 60,
+        "fovy": 45,
+        "near": 0.5,
+        "far": 5000
+      },
+      "followMode": "follow-pose",
+      "scene": {},
+      "transforms": {},
+      "topics": {},
+      "layers": {},
+      "publish": {
+        "type": "point",
+        "poseTopic": "/move_base_simple/goal",
+        "pointTopic": "/clicked_point",
+        "poseEstimateTopic": "/initialpose",
+        "poseEstimateXDeviation": 0.5,
+        "poseEstimateYDeviation": 0.5,
+        "poseEstimateThetaDeviation": 0.26179939
+      },
+      "synchronize": false,
+      "imageMode": {
+        "imageTopic": "/sensor_calib/extrinsic_sensor_calib/debug_images/sensor/camera/surround/front"
+      }
+    },
+    "Image!3mnp456": {
+      "cameraState": {
+        "distance": 20,
+        "perspective": true,
+        "phi": 60,
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "thetaOffset": 60,
+        "fovy": 45,
+        "near": 0.5,
+        "far": 5000
+      },
+      "followMode": "follow-pose",
+      "scene": {},
+      "transforms": {},
+      "topics": {},
+      "layers": {},
+      "publish": {
+        "type": "point",
+        "poseTopic": "/move_base_simple/goal",
+        "pointTopic": "/clicked_point",
+        "poseEstimateTopic": "/initialpose",
+        "poseEstimateXDeviation": 0.5,
+        "poseEstimateYDeviation": 0.5,
+        "poseEstimateThetaDeviation": 0.26179939
+      },
+      "synchronize": false,
+      "imageMode": {
+        "imageTopic": "/sensor_calib/extrinsic_sensor_calib/debug_images/sensor/camera/surround/right"
+      }
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": {
+    "direction": "row",
+    "first": "extrinsic_sensor_calib.Extrinsic Sensor Calib (TAS)!ouigi8",
+    "second": {
+      "first": "3D!18i6zy7",
+      "second": {
+        "first": "Image!30ahuz3",
+        "second": "Image!3mnp456",
+        "direction": "row"
+      },
+      "direction": "column",
+      "splitPercentage": 72.62443438914026
+    },
+    "splitPercentage": 37.05179282868526
+  }
+}

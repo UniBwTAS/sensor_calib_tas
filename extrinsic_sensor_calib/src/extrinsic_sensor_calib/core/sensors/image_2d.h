@@ -49,6 +49,11 @@ struct Image2DDetections
 class Image2D : public TypedSensor<Image2DMeasurement, Image2DDetections>
 {
   public:
+    void initializeIntrinsics(const CameraIntrinsics& intrinsics) noexcept;
+    bool hasIntrinsics() const noexcept;
+    CameraIntrinsics intrinsics_;
+    std::string camera_model_{"plumb_bob"};
+    std::string yaml_file_;
     Image2D() = default;
     Image2D(FrameID frame_id,
             std::string camera_topic,
@@ -61,6 +66,14 @@ class Image2D : public TypedSensor<Image2DMeasurement, Image2DDetections>
 
     void setCameraIntrinsics(CameraIntrinsics intrinsics) noexcept;
 
+    /// Intrinsics
+    bool intrinsicsOptimizable() const noexcept;
+    void addImportedMeasurement(MeasurementIndex measurement_idx, Image2DMeasurement measurement) noexcept;
+    bool applyIntrinsicsOptimizeRequest(const std::string& camera_model, bool optimize_k, bool optimize_d) noexcept;
+    bool calibratedPreview(const cv::Mat& raw_image, cv::Mat& rectified) noexcept;
+    bool resetIntrinsics(IntrinsicsResetMode mode) noexcept;
+    CameraIntrinsicsStateData intrinsicsState() const noexcept;
+
     /// Measurement
     bool takeCurrentMeasurement(const std::map<BoardID, Board>& boards,
                                 MeasurementIndex measurement_idx,
@@ -68,6 +81,12 @@ class Image2D : public TypedSensor<Image2DMeasurement, Image2DDetections>
                                 double max_measurement_age) noexcept override;
 
     /// Calibration
+    void addParameterBlocks(ceres::Problem& optimization_problem,
+                            bool set_sensor_pose_constant,
+                            bool set_intrinsics_constant) noexcept override;
+    void extractUncertainties(NormalEquationsCovariance& covariance,
+                              ceres::Problem& optimization_problem) noexcept override;
+    void clearUncertainties() noexcept override;
     MeasurementResidualBlocks addResidualBlocks(ceres::Problem& optimization_problem,
                                                 std::map<BoardID, Board>& boards,
                                                 bool solve) noexcept override;
@@ -104,21 +123,56 @@ class Image2D : public TypedSensor<Image2DMeasurement, Image2DDetections>
 
     /// Serialization
     template<typename Archive>
-    void serialize(Archive& ar, const unsigned int /*version*/)
+    void serialize(Archive& ar, const unsigned int version)
     {
         ar& boost::serialization::base_object<TypedSensor<Image2DMeasurement, Image2DDetections>>(*this);
         ar & sigma_pixel_;
         ar & camera_topic_;
         ar & intrinsics_;
+        if (version >= 2)
+        {
+            ar & camera_model_;
+            ar & optimize_intrinsics_k_;
+            ar & optimize_intrinsics_d_;
+            ar & camera_info_intrinsics_;
+            ar & has_camera_info_;
+            ar & intrinsics_initialized_;
+            ar & focal_length_mm_;
+            ar & pixel_size_um_;
+            ar & fov_deg_;
+            ar & yaml_file_;
+        }
+        else if (Archive::is_loading::value)
+        {
+            intrinsics_initialized_ = intrinsics_.img_width > 0;
+            camera_model_ = intrinsics_.d.tail<3>().isZero(0.0) ? "plumb_bob" : "rational_polynomial";
+        }
     }
 
   private:
     /// Helpers
-    bool hasIntrinsics() const noexcept;
+    bool intrinsicsOptimizationActive() const noexcept;
+    bool trivialIntrinsics(CameraIntrinsics& result) const noexcept;
 
     double sigma_pixel_{0.0};
     std::string camera_topic_;
-    CameraIntrinsics intrinsics_;
+
+    bool optimize_intrinsics_k_{false};
+    bool optimize_intrinsics_d_{false};
+    CameraIntrinsics camera_info_intrinsics_;
+    bool has_camera_info_{false};
+    bool intrinsics_initialized_{false};
+    double focal_length_mm_{0.0};
+    double pixel_size_um_{0.0};
+    double fov_deg_{0.0};
+    std::array<double, 4> sigma_k_{};
+    std::array<double, 8> sigma_d_{};
+    cv::Mat rectify_map1_;
+    cv::Mat rectify_map2_;
+    Eigen::Vector4d rectify_cached_k_{Eigen::Vector4d::Zero()};
+    Eigen::Matrix<double, 8, 1> rectify_cached_d_{Eigen::Matrix<double, 8, 1>::Zero()};
+    int rectify_cached_width_{0};
+    int rectify_cached_height_{0};
 };
 
 template<>
@@ -126,4 +180,4 @@ std::vector<VisualizationMarker> TypedSensor<Image2DMeasurement, Image2DDetectio
     const std::map<BoardID, Board>&, int, int, std::size_t) const noexcept;
 
 BOOST_CLASS_EXPORT_KEY(Image2D)
-BOOST_CLASS_VERSION(Image2D, 1)
+BOOST_CLASS_VERSION(Image2D, 2)

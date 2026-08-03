@@ -10,10 +10,12 @@ lidars:
 cameras:
   - frame_id: sensor/camera/surround/front
     detector_topic: /sensor_calib/apriltag_detector_surround_front/detections
+    image_topic: /sensor/camera/surround/front/image_rect_color
     rectified: true
     sigma: 0.2
   - frame_id: sensor/camera/surround/right
     detector_topic: /sensor_calib/apriltag_detector_surround_right/detections
+    image_topic: /sensor/camera/surround/right/image_color
     rectified: false
     sigma: 0.2
 

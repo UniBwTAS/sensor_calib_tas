@@ -12,6 +12,7 @@
 
 #pragma once
 
+#include <array>
 #include <functional>
 #include <map>
 #include <string>
@@ -19,6 +20,7 @@
 
 #include <ceres/ceres.h>
 #include <opencv2/core/mat.hpp>
+#include <boost/serialization/split_member.hpp>
 #include <boost/serialization/version.hpp>
 #include <Eigen/Geometry>
 
@@ -73,6 +75,7 @@ struct BoardElementConfigData
 struct BoardDescriptionData
 {
     std::string name;
+    bool handheld{false};
     std::map<std::string, std::vector<BoardElementConfigData>> members;
 };
 
@@ -90,6 +93,7 @@ struct SensorCalibConfig
     bool use_optimized_sensor_pose_for_board_init{false};
     bool set_all_board_poses_constant{false};
     bool set_all_sensor_poses_constant{false};
+    bool set_all_intrinsics_constant{false};
     double max_solver_time{30.0};
 
     int measurement_idx_to_debug{-1};
@@ -107,6 +111,31 @@ enum class PoseResetMode
     Zero,
     Current,
     Initial
+};
+
+enum class IntrinsicsResetMode
+{
+    Trivial,
+    CameraInfo
+};
+
+struct CameraIntrinsicsParameters
+{
+    std::string camera_model{"plumb_bob"};
+    std::array<double, 4> k{};
+    std::array<double, 8> d{};
+};
+
+struct CameraIntrinsicsStateData
+{
+    FrameID frame_id;
+    bool optimizable{false};
+    bool optimize_k{false};
+    bool optimize_d{false};
+    std::size_t num_handheld_snapshots{0};
+    CameraIntrinsicsParameters current;
+    std::array<double, 4> sigma_k{};
+    std::array<double, 8> sigma_d{};
 };
 
 struct MeasurementIndexData
@@ -149,6 +178,7 @@ struct EstimatedPoseData
     FrameID child_frame_id;
     Pose pose;
     Pose pose_in_vehicle_coordinate_system;
+    std::array<double, 6> sigma{};
 };
 
 struct VisualizationColor
@@ -212,6 +242,9 @@ struct SensorCalibPublishData
     bool publish_measurement_indices{false};
     std::vector<MeasurementIndexData> measurement_indices;
 
+    bool publish_intrinsics{false};
+    std::vector<CameraIntrinsicsStateData> intrinsics_states;
+
     std::vector<VisualizationMarker> measurement_markers;
     std::vector<VisualizationMarker> expected_markers;
     bool publish_debug_images{false};
@@ -223,29 +256,113 @@ struct CameraIntrinsics
     bool rectified{false};
     double img_width{0.0};
     double img_height{0.0};
+    double full_width{0.0};
+    double full_height{0.0};
+    double roi_x_offset{0.0};
+    double roi_y_offset{0.0};
 
-    Eigen::Matrix3d intrinsic_matrix;
-    Eigen::Matrix<double, 3, 4> projection_matrix;
-    Eigen::Matrix<double, 5, 1> distortion_parameters;
-    Eigen::Matrix<double, 3, 3> rectification_matrix;
-    // k4,k5,k6 of OpenCV's rational model; zero = plumb_bob
-    Eigen::Matrix<double, 3, 1> rational_denominator{Eigen::Matrix<double, 3, 1>::Zero()};
+    Eigen::Vector4d k{Eigen::Vector4d::Zero()};
+    Eigen::Matrix<double, 8, 1> d{Eigen::Matrix<double, 8, 1>::Zero()};
+    Eigen::Matrix<double, 3, 4> rect_projection_matrix{Eigen::Matrix<double, 3, 4>::Zero()};
+
+    Eigen::Matrix3d intrinsicMatrix() const noexcept
+    {
+        Eigen::Matrix3d intrinsic_matrix = Eigen::Matrix3d::Identity();
+        intrinsic_matrix(0, 0) = k(0);
+        intrinsic_matrix(1, 1) = k(1);
+        intrinsic_matrix(0, 2) = k(2);
+        intrinsic_matrix(1, 2) = k(3);
+        return intrinsic_matrix;
+    }
+
+    Eigen::Matrix<double, 3, 4> projectionMatrix() const noexcept
+    {
+        if (rectified)
+        {
+            return rect_projection_matrix;
+        }
+        Eigen::Matrix<double, 3, 4> projection = Eigen::Matrix<double, 3, 4>::Zero();
+        projection.leftCols<3>() = intrinsicMatrix();
+        return projection;
+    }
+
+    bool cropped() const noexcept
+    {
+        return roi_x_offset != 0.0 || roi_y_offset != 0.0 || full_width != img_width || full_height != img_height;
+    }
+
+    Eigen::Matrix3d fullIntrinsicMatrix() const noexcept
+    {
+        Eigen::Matrix3d intrinsic_matrix = intrinsicMatrix();
+        intrinsic_matrix(0, 2) += roi_x_offset;
+        intrinsic_matrix(1, 2) += roi_y_offset;
+        return intrinsic_matrix;
+    }
+
+    Eigen::Matrix<double, 3, 4> fullProjectionMatrix() const noexcept
+    {
+        Eigen::Matrix<double, 3, 4> projection = projectionMatrix();
+        projection(0, 2) += roi_x_offset;
+        projection(1, 2) += roi_y_offset;
+        return projection;
+    }
 
     template<typename Archive>
-    void serialize(Archive& ar, const unsigned int version)
+    void save(Archive& ar, const unsigned int /*version*/) const
     {
         ar & rectified;
         ar & img_width;
         ar & img_height;
+        ar & full_width;
+        ar & full_height;
+        ar & roi_x_offset;
+        ar & roi_y_offset;
+        ar & k;
+        ar & d;
+        ar & rect_projection_matrix;
+    }
+
+    template<typename Archive>
+    void load(Archive& ar, const unsigned int version)
+    {
+        if (version >= 2)
+        {
+            ar & rectified;
+            ar & img_width;
+            ar & img_height;
+            ar & full_width;
+            ar & full_height;
+            ar & roi_x_offset;
+            ar & roi_y_offset;
+            ar & k;
+            ar & d;
+            ar & rect_projection_matrix;
+            return;
+        }
+
+        Eigen::Matrix3d intrinsic_matrix;
+        Eigen::Matrix<double, 5, 1> distortion_parameters;
+        Eigen::Matrix<double, 3, 1> rational_denominator{Eigen::Matrix<double, 3, 1>::Zero()};
+        Eigen::Matrix<double, 3, 3> rectification_matrix;
+        ar & rectified;
+        ar & img_width;
+        ar & img_height;
         ar & intrinsic_matrix;
-        ar & projection_matrix;
+        ar & rect_projection_matrix;
         ar & distortion_parameters;
         ar & rectification_matrix;
         if (version >= 1)
         {
             ar & rational_denominator;
         }
+        k << intrinsic_matrix(0, 0), intrinsic_matrix(1, 1), intrinsic_matrix(0, 2), intrinsic_matrix(1, 2);
+        d.head<5>() = distortion_parameters;
+        d.tail<3>() = rational_denominator;
+        full_width = img_width;
+        full_height = img_height;
     }
+
+    BOOST_SERIALIZATION_SPLIT_MEMBER()
 };
 
-BOOST_CLASS_VERSION(CameraIntrinsics, 1)
+BOOST_CLASS_VERSION(CameraIntrinsics, 2)

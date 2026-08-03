@@ -24,7 +24,7 @@ Board::Board(BoardID id, BoardConfig config) : id_(id), config_(config)
 Board::Board(const BoardDescriptionData& description,
              const std::map<FrameID, std::unique_ptr<Sensor>>& sensors,
              const Logger& logger) noexcept
-    : id_(description.name)
+    : id_(description.name), handheld_(description.handheld)
 {
     std::set<std::string> processed_board_fields;
     std::vector<std::string> board_config_summaries;

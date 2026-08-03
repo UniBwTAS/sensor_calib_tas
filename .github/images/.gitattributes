@@ -1,0 +1,4 @@
+# README images are shipped as plain blobs: the sensor_calib_tas sync copies them
+# into a repo that does not LFS-track images, and the files are kept <500 KB anyway.
+*.png -filter -diff -merge
+*.jpg -filter -diff -merge

@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(EXTRINSIC_SENSOR_CALIB_CORE_SOURCES
     src/extrinsic_sensor_calib/core/board.cpp
+    src/extrinsic_sensor_calib/core/covariance.cpp
     src/extrinsic_sensor_calib/core/sensor_calib.cpp
     src/extrinsic_sensor_calib/core/sensors/sensor.cpp
     src/extrinsic_sensor_calib/core/sensors/image_2d.cpp
@@ -17,6 +18,7 @@ find_package(Ceres REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(OpenCV REQUIRED)
 find_package(Boost REQUIRED COMPONENTS serialization)
+find_package(yaml-cpp REQUIRED)
 
 if(DEFINED ENV{ROS_VERSION} AND "$ENV{ROS_VERSION}" STREQUAL "1")
     find_package(catkin REQUIRED COMPONENTS
@@ -71,7 +73,9 @@ if(DEFINED ENV{ROS_VERSION} AND "$ENV{ROS_VERSION}" STREQUAL "1")
         ${OpenCV_LIBRARIES}
         ${CERES_LIBRARIES}
         ${Boost_LIBRARIES}
+        yaml-cpp
         glog lapack blas cxsparse cholmod umfpack ${SUITESPARSE_LIBRARIES} gflags)
+
 
     add_library(extrinsic_sensor_calib_ros1 ${EXTRINSIC_SENSOR_CALIB_ROS1_SOURCES})
     add_dependencies(extrinsic_sensor_calib_ros1 ${PROJECT_NAME}_gencfg)
@@ -114,7 +118,9 @@ elseif(DEFINED ENV{ROS_VERSION} AND "$ENV{ROS_VERSION}" STREQUAL "2")
     target_link_libraries(extrinsic_sensor_calib_core
         ${OpenCV_LIBRARIES}
         Ceres::ceres
-        Boost::serialization)
+        Boost::serialization
+        yaml-cpp)
+
 
     add_library(extrinsic_sensor_calib_ros2 SHARED ${EXTRINSIC_SENSOR_CALIB_ROS2_SOURCES})
     target_include_directories(extrinsic_sensor_calib_ros2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)

@@ -12,6 +12,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include <functional>
 #include <string>
 #include <vector>
@@ -22,6 +24,7 @@
 #include <ros/ros.h>
 
 #include <sensor_msgs/CameraInfo.h>
+#include <sensor_msgs/image_encodings.h>
 
 #include <apriltags_msgs/AprilTagDetections.h>
 #include <sensor_calib_msgs/CartesianPointMeasurements.h>
@@ -31,6 +34,68 @@
 #include "../core/sensors/cartesian_3d.h"
 #include "../core/sensors/image_2d.h"
 #include "../core/sensors/polar_3d.h"
+
+// While the calibration preview is active, the raw camera stream is rectified live and
+// republished on <camera_topic>/calibrated/{image,camera_info} so the point cloud can be
+// projected into the camera image (e.g. rviz camera display) to check the calibration.
+inline void createCalibratedPreviewSubscription(ros::NodeHandle& nh,
+                                                SensorCalib& core,
+                                                const FrameID& frame_id,
+                                                const std::string& image_topic,
+                                                std::vector<ros::Subscriber>& out) noexcept
+{
+    Image2D* typed = dynamic_cast<Image2D*>(core.sensors_.at(frame_id).get());
+    if (typed == nullptr || typed->cameraTopic().empty() || image_topic.empty())
+        return;
+
+    const ros::Publisher calibrated_image_pub =
+        nh.advertise<sensor_msgs::Image>(typed->cameraTopic() + "/calibrated/image", 1, true);
+    const ros::Publisher calibrated_info_pub =
+        nh.advertise<sensor_msgs::CameraInfo>(typed->cameraTopic() + "/calibrated/camera_info", 1, true);
+
+    out.push_back(nh.subscribe<sensor_msgs::Image>(
+        image_topic,
+        1,
+        [typed, frame_id, calibrated_image_pub, calibrated_info_pub](const sensor_msgs::Image::ConstPtr& msg)
+        {
+            const std::string encoding = (msg->encoding == sensor_msgs::image_encodings::BGR8 ||
+                                          msg->encoding == sensor_msgs::image_encodings::RGB8 ||
+                                          msg->encoding == sensor_msgs::image_encodings::MONO8 ||
+                                          msg->encoding == sensor_msgs::image_encodings::MONO16)
+                                             ? msg->encoding
+                                             : std::string(sensor_msgs::image_encodings::BGR8);
+            cv::Mat rectified;
+            if (!typed->calibratedPreview(cv_bridge::toCvCopy(msg, encoding)->image, rectified))
+            {
+                return;
+            }
+            std_msgs::Header header = msg->header;
+            header.frame_id = frame_id;
+            calibrated_image_pub.publish(cv_bridge::CvImage(header, encoding, rectified).toImageMsg());
+
+            const CameraIntrinsics& intrinsics = typed->intrinsics_;
+            sensor_msgs::CameraInfo camera_info;
+            camera_info.header = header;
+            const Eigen::Matrix<double, 3, 4> projection_matrix = intrinsics.projectionMatrix();
+            camera_info.width = static_cast<uint32_t>(rectified.cols);
+            camera_info.height = static_cast<uint32_t>(rectified.rows);
+            camera_info.distortion_model = typed->camera_model_;
+            camera_info.D.assign(typed->camera_model_ == "rational_polynomial" ? 8 : 5, 0.0);
+            for (int row = 0; row < 3; row++)
+            {
+                for (int col = 0; col < 3; col++)
+                {
+                    camera_info.K[row * 3 + col] = projection_matrix(row, col);
+                    camera_info.R[row * 3 + col] = row == col ? 1.0 : 0.0;
+                }
+                for (int col = 0; col < 4; col++)
+                {
+                    camera_info.P[row * 4 + col] = projection_matrix(row, col);
+                }
+            }
+            calibrated_info_pub.publish(camera_info);
+        }));
+}
 
 inline void createImageSubscription(ros::NodeHandle& nh,
                                     SensorCalib& core,
@@ -61,26 +126,30 @@ inline void createImageSubscription(ros::NodeHandle& nh,
     out.push_back(nh.subscribe<sensor_msgs::CameraInfo>(
         typed->cameraTopic() + "/camera_info",
         1,
-        [typed](const sensor_msgs::CameraInfo::ConstPtr& msg)
+        [typed, frame_id](const sensor_msgs::CameraInfo::ConstPtr& msg)
         {
+            if (msg->binning_x > 1 || msg->binning_y > 1)
+            {
+                ROS_WARN_STREAM_ONCE("camera_info of '" << frame_id << "' uses binning, which is not supported: ignored");
+                return;
+            }
             image_geometry::PinholeCameraModel camera_model;
             camera_model.fromCameraInfo(*msg);
             CameraIntrinsics intrinsics;
             intrinsics.img_width = camera_model.rawRoi().size().width;
             intrinsics.img_height = camera_model.rawRoi().size().height;
-            cv::cv2eigen(camera_model.intrinsicMatrix(), intrinsics.intrinsic_matrix);
-            cv::cv2eigen(camera_model.projectionMatrix(), intrinsics.projection_matrix);
-            cv::cv2eigen(camera_model.rotationMatrix(), intrinsics.rectification_matrix);
-            intrinsics.distortion_parameters(0) = camera_model.distortionCoeffs().at<double>(0);
-            intrinsics.distortion_parameters(1) = camera_model.distortionCoeffs().at<double>(1);
-            intrinsics.distortion_parameters(2) = camera_model.distortionCoeffs().at<double>(2);
-            intrinsics.distortion_parameters(3) = camera_model.distortionCoeffs().at<double>(3);
-            intrinsics.distortion_parameters(4) = camera_model.distortionCoeffs().at<double>(4);
-            if (camera_model.distortionCoeffs().total() >= 8)
+            intrinsics.full_width = camera_model.fullResolution().width;
+            intrinsics.full_height = camera_model.fullResolution().height;
+            intrinsics.roi_x_offset = camera_model.rawRoi().x;
+            intrinsics.roi_y_offset = camera_model.rawRoi().y;
+            const cv::Matx33d intrinsic_matrix = camera_model.intrinsicMatrix();
+            intrinsics.k << intrinsic_matrix(0, 0), intrinsic_matrix(1, 1), intrinsic_matrix(0, 2),
+                intrinsic_matrix(1, 2);
+            cv::cv2eigen(camera_model.projectionMatrix(), intrinsics.rect_projection_matrix);
+            const int num_distortion = std::min<int>(static_cast<int>(msg->D.size()), 8);
+            for (int i = 0; i < num_distortion; i++)
             {
-                intrinsics.rational_denominator(0) = camera_model.distortionCoeffs().at<double>(5);
-                intrinsics.rational_denominator(1) = camera_model.distortionCoeffs().at<double>(6);
-                intrinsics.rational_denominator(2) = camera_model.distortionCoeffs().at<double>(7);
+                intrinsics.d(i) = msg->D[i];
             }
             typed->setCameraIntrinsics(intrinsics);
         }));

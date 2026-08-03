@@ -50,16 +50,23 @@ class Board
     void eraseMeasurementIndex(MeasurementIndex measurement_idx) noexcept;
 
     template<typename Archive>
-    void serialize(Archive& ar, const unsigned int /*version*/)
+    void serialize(Archive& ar, const unsigned int version)
     {
         ar & id_;
         ar & config_;
         ar & poses_;
         ar & initial_poses_;
+        if (version >= 1)
+        {
+            ar & handheld_;
+        }
     }
 
     BoardID id_;
     BoardConfig config_;
+    bool handheld_{false};
     std::map<MeasurementIndex, Pose> poses_;
     std::map<MeasurementIndex, Pose> initial_poses_;
 };
+
+BOOST_CLASS_VERSION(Board, 1)

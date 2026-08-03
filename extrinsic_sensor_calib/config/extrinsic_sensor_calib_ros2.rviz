@@ -360,12 +360,14 @@ Visualization Manager:
     - Class: rviz_default_plugins/Camera
       Enabled: true
       Image Rendering: background and overlay
-      Topic: /sensor/camera/surround/front/image_rect_color
+      Topic:
+        Depth: 1
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /sensor/camera/surround/front/image_rect_color
       Name: Front Camera
       Overlay Alpha: 0.5
-      Queue Size: 2
-      Transport Hint: raw
-      Unreliable: false
       Value: true
       Visibility:
         Calibration Debug Markers: true

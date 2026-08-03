@@ -22,9 +22,123 @@
 #include <opencv2/imgproc.hpp>
 
 #include "../boost_serialization.hpp"
+#include "../covariance.h"
 #include "sensor_registry.h"
 
 #include "image_2d.h"
+
+class Image2DVariableIntrinsicsCostFunctor
+{
+  public:
+    using CostFunction = ceres::AutoDiffCostFunction<Image2DVariableIntrinsicsCostFunctor, 12, 3, 4, 3, 4, 4, 8>;
+
+    Image2DVariableIntrinsicsCostFunctor(const double tag_size,
+                                         const std::array<Eigen::Vector2d, 4>& measured_image_corner_positions,
+                                         const Eigen::Isometry3d& board_from_tag,
+                                         const double sigma)
+        : tag_size_(tag_size),
+          measured_image_corner_positions_(measured_image_corner_positions),
+          board_from_tag_(board_from_tag),
+          sigma_(sigma)
+    {
+    }
+
+    template<typename T, typename S>
+    static Eigen::Matrix<T, 2, 1> predictCornerPosition(const Eigen::Matrix<T, 3, 1>& camera_point,
+                                                        const S* const k_raw,
+                                                        const S* const d_raw) noexcept
+    {
+        const Eigen::Matrix<T, 2, 1> normalized = camera_point.hnormalized();
+        const T x = normalized.x();
+        const T y = normalized.y();
+        const T r2 = x * x + y * y;
+        const T r4 = r2 * r2;
+        const T r6 = r4 * r2;
+        const T barrel = (static_cast<T>(1) + d_raw[0] * r2 + d_raw[1] * r4 + d_raw[4] * r6) /
+                         (static_cast<T>(1) + d_raw[5] * r2 + d_raw[6] * r4 + d_raw[7] * r6);
+        const T a1 = static_cast<T>(2) * x * y;
+        const T xd = x * barrel + d_raw[2] * a1 + d_raw[3] * (r2 + static_cast<T>(2) * x * x);
+        const T yd = y * barrel + d_raw[2] * (r2 + static_cast<T>(2) * y * y) + d_raw[3] * a1;
+        return Eigen::Matrix<T, 2, 1>(k_raw[0] * xd + k_raw[2], k_raw[1] * yd + k_raw[3]);
+    }
+
+    template<typename T>
+    bool operator()(const T* const ref_to_board_translation_raw,
+                    const T* const ref_to_board_quaternion_raw,
+                    const T* const ref_to_camera_translation_raw,
+                    const T* const ref_to_camera_quaternion_raw,
+                    const T* const k_raw,
+                    const T* const d_raw,
+                    T* residuals) const noexcept
+    {
+        using Vector3 = Eigen::Matrix<T, 3, 1>;
+        using Quaternion = Eigen::Quaternion<T>;
+        using HTM = Eigen::Transform<T, 3, Eigen::Isometry>;
+
+        const Vector3 ref_t_ref2board = Eigen::Map<const Vector3>(ref_to_board_translation_raw);
+        const Vector3 ref_t_ref2camera = Eigen::Map<const Vector3>(ref_to_camera_translation_raw);
+
+        const Quaternion ref_R_board = Eigen::Map<const Quaternion>(ref_to_board_quaternion_raw);
+        const Quaternion ref_R_camera = Eigen::Map<const Quaternion>(ref_to_camera_quaternion_raw);
+
+        const HTM ref_from_board = Eigen::Translation<T, 3>(ref_t_ref2board) * HTM(ref_R_board);
+        const HTM ref_from_camera = Eigen::Translation<T, 3>(ref_t_ref2camera) * HTM(ref_R_camera);
+        const HTM camera_from_ref = ref_from_camera.inverse();
+
+        for (int i = 0; i < 4; i++)
+        {
+            Eigen::Vector3d tag_corner_position;
+            const double half_tag_size = tag_size_ / 2.0;
+
+            switch (i)
+            {
+                case 0:
+                    tag_corner_position = Eigen::Vector3d(-half_tag_size, -half_tag_size, 0.0);
+                    break;
+                case 1:
+                    tag_corner_position = Eigen::Vector3d(+half_tag_size, -half_tag_size, 0.0);
+                    break;
+                case 2:
+                    tag_corner_position = Eigen::Vector3d(+half_tag_size, +half_tag_size, 0.0);
+                    break;
+                case 3:
+                default:
+                    tag_corner_position = Eigen::Vector3d(-half_tag_size, +half_tag_size, 0.0);
+                    break;
+            }
+
+            const Vector3 board_point_position = board_from_tag_ * tag_corner_position.cast<T>();
+            const Vector3 camera_point_position = camera_from_ref * ref_from_board * board_point_position;
+
+            const Eigen::Matrix<T, 2, 1> predicted_image_position =
+                predictCornerPosition(camera_point_position, k_raw, d_raw);
+
+            residuals[i * 3 + 0] =
+                (predicted_image_position.x() - static_cast<T>(measured_image_corner_positions_[i].x())) *
+                static_cast<T>(1.0 / sigma_);
+            residuals[i * 3 + 1] =
+                (predicted_image_position.y() - static_cast<T>(measured_image_corner_positions_[i].y())) *
+                static_cast<T>(1.0 / sigma_);
+
+            if (camera_point_position[2] <= static_cast<T>(0))
+            {
+                residuals[i * 3 + 2] = camera_point_position[2] * static_cast<T>(1000);
+            }
+            else
+            {
+                residuals[i * 3 + 2] = static_cast<T>(0);
+            }
+        }
+
+        return true;
+    }
+
+  private:
+    const double tag_size_;
+    const std::array<Eigen::Vector2d, 4> measured_image_corner_positions_;
+    const Eigen::Isometry3d board_from_tag_;
+    const double sigma_;
+};
 
 class Image2DCostFunctor
 {
@@ -45,60 +159,16 @@ class Image2DCostFunctor
     }
 
     template<typename T>
-    static Eigen::Matrix<T, 2, 1> unrectifyPoint(const Eigen::Matrix<T, 2, 1>& uv_rect,
-                                                 const CameraIntrinsics& camera_intrinsics)
-    {
-        const T fx = static_cast<T>(camera_intrinsics.projection_matrix(0, 0));
-        const T fy = static_cast<T>(camera_intrinsics.projection_matrix(1, 1));
-        const T cx = static_cast<T>(camera_intrinsics.projection_matrix(0, 2));
-        const T cy = static_cast<T>(camera_intrinsics.projection_matrix(1, 2));
-        const T Tx = static_cast<T>(camera_intrinsics.projection_matrix(0, 3));
-        const T Ty = static_cast<T>(camera_intrinsics.projection_matrix(1, 3));
-        const T k1 = static_cast<T>(camera_intrinsics.distortion_parameters(0));
-        const T k2 = static_cast<T>(camera_intrinsics.distortion_parameters(1));
-        const T p1 = static_cast<T>(camera_intrinsics.distortion_parameters(2));
-        const T p2 = static_cast<T>(camera_intrinsics.distortion_parameters(3));
-        const T k3 = static_cast<T>(camera_intrinsics.distortion_parameters(4));
-        const T k4 = static_cast<T>(camera_intrinsics.rational_denominator(0));
-        const T k5 = static_cast<T>(camera_intrinsics.rational_denominator(1));
-        const T k6 = static_cast<T>(camera_intrinsics.rational_denominator(2));
-
-        T x = (uv_rect.x() - cx - Tx) / fx;
-        T y = (uv_rect.y() - cy - Ty) / fy;
-        T X = camera_intrinsics.rectification_matrix(0, 0) * x + camera_intrinsics.rectification_matrix(1, 0) * y +
-              camera_intrinsics.rectification_matrix(2, 0);
-        T Y = camera_intrinsics.rectification_matrix(0, 1) * x + camera_intrinsics.rectification_matrix(1, 1) * y +
-              camera_intrinsics.rectification_matrix(2, 1);
-        T W = camera_intrinsics.rectification_matrix(0, 2) * x + camera_intrinsics.rectification_matrix(1, 2) * y +
-              camera_intrinsics.rectification_matrix(2, 2);
-        T xp = X / W;
-        T yp = Y / W;
-        T r2 = xp * xp + yp * yp;
-        T r4 = r2 * r2;
-        T r6 = r4 * r2;
-        T a1 = static_cast<T>(2) * xp * yp;
-        T barrel_correction = (static_cast<T>(1) + k1 * r2 + k2 * r4 + k3 * r6) /
-                              (static_cast<T>(1) + k4 * r2 + k5 * r4 + k6 * r6);
-        T xpp = xp * barrel_correction + p1 * a1 + p2 * (r2 + static_cast<T>(2) * (xp * xp));
-        T ypp = yp * barrel_correction + p1 * (r2 + static_cast<T>(2) * (yp * yp)) + p2 * a1;
-        return Eigen::Matrix<T, 2, 1>(
-            xpp * camera_intrinsics.intrinsic_matrix(0, 0) + camera_intrinsics.intrinsic_matrix(0, 2),
-            ypp * camera_intrinsics.intrinsic_matrix(1, 1) + camera_intrinsics.intrinsic_matrix(1, 2));
-    }
-
-    template<typename T>
     static Eigen::Matrix<T, 2, 1> predictCornerPosition(const Eigen::Matrix<T, 3, 1>& camera_point,
                                                         const CameraIntrinsics& camera_intrinsics) noexcept
     {
-        Eigen::Matrix<T, 2, 1> uv_rect =
-            (camera_intrinsics.projection_matrix * camera_point.homogeneous()).hnormalized();
-
         if (camera_intrinsics.rectified)
         {
-            return uv_rect;
+            return (camera_intrinsics.rect_projection_matrix * camera_point.homogeneous()).hnormalized();
         }
 
-        return unrectifyPoint(uv_rect, camera_intrinsics);
+        return Image2DVariableIntrinsicsCostFunctor::predictCornerPosition(
+            camera_point, camera_intrinsics.k.data(), camera_intrinsics.d.data());
     }
 
     template<typename T>
@@ -203,9 +273,13 @@ Image2D::Image2D(const SensorConfigData& config, const Logger& logger, const Sen
         [&](const std::string& name, const double default_val)
     { return config.numeric_params.count(name) ? config.numeric_params.at(name) : default_val; };
     sigma_pixel_ = sigma_param("sigma", 0.2);
+    focal_length_mm_ = sigma_param("focal_length_mm", 0.0);
+    pixel_size_um_ = sigma_param("pixel_size_um", 0.0);
+    fov_deg_ = sigma_param("fov_deg", 0.0);
 
     camera_topic_ =
         config.string_params.count("camera_topic") ? config.string_params.at("camera_topic") : "/" + config.frame_id;
+    yaml_file_ = config.string_params.count("yaml_file") ? config.string_params.at("yaml_file") : "";
 
     if (!config.numeric_params.count("sigma"))
     {
@@ -238,7 +312,229 @@ Image2D::Image2D(const SensorConfigData& config, const Logger& logger, const Sen
 void Image2D::setCameraIntrinsics(CameraIntrinsics intrinsics) noexcept
 {
     intrinsics.rectified = intrinsics_.rectified;
+    camera_info_intrinsics_ = intrinsics;
+    has_camera_info_ = true;
+
+    if (intrinsics_initialized_)
+    {
+        return;
+    }
+
+    if (!intrinsics.rectified && (intrinsics.rect_projection_matrix - intrinsics.projectionMatrix()).norm() >
+                                     1e-6 * std::max(1.0, intrinsics.k.norm()))
+    {
+        log(LogLevel::Warn,
+            "Intrinsics",
+            "camera_info of '" + frame_id_ +
+                "' carries rectification geometry (P != [K|0]), which is ignored: the raw image is projected with K and D only");
+    }
+    initializeIntrinsics(intrinsics);
+    log(LogLevel::Info, "Intrinsics", "Initialized intrinsics for '" + frame_id_ + "' from camera_info");
+}
+
+/// Intrinsics
+void Image2D::addImportedMeasurement(const MeasurementIndex measurement_idx, Image2DMeasurement measurement) noexcept
+{
+    measurements_[measurement_idx].push_back(std::move(measurement));
+}
+
+bool Image2D::intrinsicsOptimizable() const noexcept
+{
+    return hasIntrinsics() && !intrinsics_.rectified;
+}
+
+bool Image2D::applyIntrinsicsOptimizeRequest(const std::string& camera_model,
+                                             const bool optimize_k,
+                                             const bool optimize_d) noexcept
+{
+    if (camera_model != "plumb_bob" && camera_model != "rational_polynomial")
+    {
+        log(LogLevel::Error, "Intrinsics", "Unknown camera model '" + camera_model + "' for '" + frame_id_ + "'");
+        return false;
+    }
+
+    if ((optimize_k || optimize_d) && !intrinsicsOptimizable())
+    {
+        log(LogLevel::Error,
+            "Intrinsics",
+            "Cannot optimize intrinsics of '" + frame_id_ + "': rectified image or intrinsics unknown");
+        optimize_intrinsics_k_ = false;
+        optimize_intrinsics_d_ = false;
+        return false;
+    }
+
+    if (camera_model != camera_model_)
+    {
+        if (camera_model == "plumb_bob" && intrinsics_.d.tail<3>().cwiseAbs().maxCoeff() > 0.0)
+        {
+            log(LogLevel::Warn,
+                "Intrinsics",
+                "Switching '" + frame_id_ + "' to plumb_bob zeroes the rational coefficients k4-k6");
+            intrinsics_.d.tail<3>().setZero();
+        }
+        camera_model_ = camera_model;
+    }
+
+    optimize_intrinsics_k_ = optimize_k;
+    optimize_intrinsics_d_ = optimize_d;
+    return true;
+}
+
+bool Image2D::calibratedPreview(const cv::Mat& raw_image, cv::Mat& rectified) noexcept
+{
+    if (!hasIntrinsics() || raw_image.empty())
+    {
+        return false;
+    }
+    if (intrinsics_.rectified)
+    {
+        rectified = raw_image;
+        return true;
+    }
+
+    const bool cache_valid = !rectify_map1_.empty() && rectify_cached_width_ == raw_image.cols &&
+                             rectify_cached_height_ == raw_image.rows &&
+                             (rectify_cached_k_ - intrinsics_.k).isZero(0.0) &&
+                             (rectify_cached_d_ - intrinsics_.d).isZero(0.0);
+    if (!cache_valid)
+    {
+        cv::Mat camera_matrix;
+        cv::Mat distortion_coeffs;
+        const Eigen::Matrix3d intrinsic_matrix = intrinsics_.intrinsicMatrix();
+        cv::eigen2cv(intrinsic_matrix, camera_matrix);
+        cv::eigen2cv(intrinsics_.d, distortion_coeffs);
+        cv::initUndistortRectifyMap(camera_matrix,
+                                    distortion_coeffs,
+                                    cv::noArray(),
+                                    camera_matrix,
+                                    cv::Size(raw_image.cols, raw_image.rows),
+                                    CV_16SC2,
+                                    rectify_map1_,
+                                    rectify_map2_);
+        rectify_cached_k_ = intrinsics_.k;
+        rectify_cached_d_ = intrinsics_.d;
+        rectify_cached_width_ = raw_image.cols;
+        rectify_cached_height_ = raw_image.rows;
+    }
+
+    cv::remap(raw_image, rectified, rectify_map1_, rectify_map2_, cv::INTER_LINEAR);
+    return true;
+}
+
+bool Image2D::resetIntrinsics(const IntrinsicsResetMode mode) noexcept
+{
+    if (mode == IntrinsicsResetMode::CameraInfo)
+    {
+        if (!has_camera_info_)
+        {
+            log(LogLevel::Error, "Intrinsics", "No camera_info received yet for '" + frame_id_ + "'");
+            return false;
+        }
+        initializeIntrinsics(camera_info_intrinsics_);
+        log(LogLevel::Info, "Intrinsics", "Reset intrinsics of '" + frame_id_ + "' to camera_info");
+        return true;
+    }
+
+    CameraIntrinsics trivial;
+    if (!trivialIntrinsics(trivial))
+    {
+        return false;
+    }
+    initializeIntrinsics(trivial);
+    log(LogLevel::Info, "Intrinsics", "Reset intrinsics of '" + frame_id_ + "' to trivial initialization");
+    return true;
+}
+
+CameraIntrinsicsStateData Image2D::intrinsicsState() const noexcept
+{
+    CameraIntrinsicsStateData state;
+    state.frame_id = frame_id_;
+    state.optimizable = intrinsicsOptimizable();
+    state.optimize_k = optimize_intrinsics_k_;
+    state.optimize_d = optimize_intrinsics_d_;
+    state.num_handheld_snapshots = 0;
+    state.sigma_k = sigma_k_;
+    state.sigma_d = sigma_d_;
+
+    state.current.camera_model = camera_model_;
+    for (int i = 0; i < 4; ++i)
+    {
+        state.current.k[i] = intrinsics_.k(i);
+    }
+    for (int i = 0; i < 8; ++i)
+    {
+        state.current.d[i] = intrinsics_.d(i);
+    }
+    return state;
+}
+
+/// Intrinsics helpers
+bool Image2D::intrinsicsOptimizationActive() const noexcept
+{
+    return (optimize_intrinsics_k_ || optimize_intrinsics_d_) && intrinsicsOptimizable();
+}
+
+void Image2D::initializeIntrinsics(const CameraIntrinsics& intrinsics) noexcept
+{
     intrinsics_ = intrinsics;
+    if (!intrinsics_initialized_ || !intrinsics.d.tail<3>().isZero(0.0))
+    {
+        camera_model_ =
+            intrinsics.d.tail<3>().isZero(0.0) ? std::string{"plumb_bob"} : std::string{"rational_polynomial"};
+    }
+    intrinsics_initialized_ = true;
+}
+
+bool Image2D::trivialIntrinsics(CameraIntrinsics& result) const noexcept
+{
+    double width = intrinsics_.img_width;
+    double height = intrinsics_.img_height;
+    if ((width <= 0.0 || height <= 0.0) && current_detections_ && !current_detections_->image.empty())
+    {
+        width = current_detections_->image.cols;
+        height = current_detections_->image.rows;
+    }
+    if (width <= 0.0 || height <= 0.0)
+    {
+        log(LogLevel::Error,
+            "Intrinsics",
+            "Cannot trivially initialize '" + frame_id_ + "': image size unknown (no camera_info, no image yet)");
+        return false;
+    }
+
+    double f0 = 0.0;
+    if (focal_length_mm_ > 0.0 && pixel_size_um_ > 0.0)
+    {
+        f0 = focal_length_mm_ * 1000.0 / pixel_size_um_;
+        if (fov_deg_ > 0.0)
+        {
+            log(LogLevel::Info,
+                "Intrinsics",
+                "Both focal_length_mm/pixel_size_um and fov_deg configured for '" + frame_id_ +
+                    "', using focal_length_mm variant");
+        }
+    }
+    else if (fov_deg_ > 0.0)
+    {
+        f0 = (width / 2.0) / (fov_deg_ * M_PI / 180.0 / 2.0);
+    }
+    else
+    {
+        log(LogLevel::Error,
+            "Intrinsics",
+            "Cannot trivially initialize '" + frame_id_ +
+                "': set focal_length_mm+pixel_size_um or fov_deg in the sensor config");
+        return false;
+    }
+
+    result = CameraIntrinsics{};
+    result.rectified = false;
+    result.img_width = width;
+    result.img_height = height;
+    result.full_width = width;
+    result.full_height = height;
+    result.k << f0, f0, width / 2.0, height / 2.0;
+    return true;
 }
 
 /// Measurement
@@ -247,6 +543,19 @@ bool Image2D::takeCurrentMeasurement(const std::map<BoardID, Board>& boards,
                                      const double now_sec,
                                      const double max_measurement_age) noexcept
 {
+    if (!intrinsics_initialized_)
+    {
+        CameraIntrinsics trivial;
+        if (trivialIntrinsics(trivial))
+        {
+            initializeIntrinsics(trivial);
+            log(LogLevel::Warn,
+                "Intrinsics",
+                "No camera_info for '" + frame_id_ + "', trivially initialized intrinsics (fx=fy=" +
+                    std::to_string(trivial.k(0)) + " px)");
+        }
+    }
+
     const bool ok = TypedSensor<Image2DMeasurement, Image2DDetections>::takeCurrentMeasurement(
         boards, measurement_idx, now_sec, max_measurement_age);
     if (ok)
@@ -257,6 +566,81 @@ bool Image2D::takeCurrentMeasurement(const std::map<BoardID, Board>& boards,
 }
 
 /// Calibration
+void Image2D::extractUncertainties(NormalEquationsCovariance& covariance,
+                                   ceres::Problem& optimization_problem) noexcept
+{
+    Sensor::extractUncertainties(covariance, optimization_problem);
+    sigma_k_ = {};
+    sigma_d_ = {};
+
+    const double* k = intrinsics_.k.data();
+    if (optimization_problem.HasParameterBlock(k) && !optimization_problem.IsParameterBlockConstant(const_cast<double*>(k)))
+    {
+        double covariance_block[16];
+        if (covariance.getBlockInTangentSpace(k, k, covariance_block))
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                sigma_k_[i] = std::sqrt(std::max(0.0, covariance_block[i * 4 + i]));
+            }
+        }
+    }
+
+    const double* d = intrinsics_.d.data();
+    if (optimization_problem.HasParameterBlock(d) && !optimization_problem.IsParameterBlockConstant(const_cast<double*>(d)))
+    {
+        const int tangent_size = camera_model_ == "rational_polynomial" ? 8 : 5;
+        std::vector<double> covariance_block(tangent_size * tangent_size);
+        if (covariance.getBlockInTangentSpace(d, d, covariance_block.data()))
+        {
+            for (int i = 0; i < tangent_size; i++)
+            {
+                sigma_d_[i] = std::sqrt(std::max(0.0, covariance_block[i * tangent_size + i]));
+            }
+        }
+    }
+}
+
+void Image2D::clearUncertainties() noexcept
+{
+    Sensor::clearUncertainties();
+    sigma_k_ = {};
+    sigma_d_ = {};
+}
+
+void Image2D::addParameterBlocks(ceres::Problem& optimization_problem,
+                                 const bool set_sensor_pose_constant,
+                                 const bool set_intrinsics_constant) noexcept
+{
+    Sensor::addParameterBlocks(optimization_problem, set_sensor_pose_constant, set_intrinsics_constant);
+
+    if (!intrinsicsOptimizationActive())
+    {
+        return;
+    }
+
+    optimization_problem.AddParameterBlock(intrinsics_.k.data(), 4);
+    optimization_problem.AddParameterBlock(intrinsics_.d.data(), 8);
+
+    if (camera_model_ != "rational_polynomial")
+    {
+#if CERES_VERSION_MAJOR >= 2
+        optimization_problem.SetManifold(intrinsics_.d.data(), new ceres::SubsetManifold(8, {5, 6, 7}));
+#else
+        optimization_problem.SetParameterization(intrinsics_.d.data(), new ceres::SubsetParameterization(8, {5, 6, 7}));
+#endif
+    }
+
+    if (set_intrinsics_constant || !optimize_intrinsics_k_)
+    {
+        optimization_problem.SetParameterBlockConstant(intrinsics_.k.data());
+    }
+    if (set_intrinsics_constant || !optimize_intrinsics_d_)
+    {
+        optimization_problem.SetParameterBlockConstant(intrinsics_.d.data());
+    }
+}
+
 MeasurementResidualBlocks Image2D::addResidualBlocks(ceres::Problem& optimization_problem,
                                                      std::map<BoardID, Board>& boards,
                                                      const bool solve) noexcept
@@ -293,19 +677,37 @@ MeasurementResidualBlocks Image2D::addResidualBlocks(ceres::Problem& optimizatio
                     {
                         const Pose board_point_pose =
                             boards.at(board_id).config_.at(board_config_field_name_).at(point_id).pose;
-                        residual_block_id = optimization_problem.AddResidualBlock(
-                            new Image2DCostFunctor::CostFunction(new Image2DCostFunctor(
-                                boards.at(board_id).config_.at(board_config_field_name_).at(point_id).size,
-                                point_measurement,
-                                Eigen::Translation3d(board_point_pose.translation) *
-                                    Eigen::Isometry3d(board_point_pose.rotation),
-                                intrinsics_,
-                                sigma_pixel_)),
-                            nullptr,
-                            boards.at(board_id).poses_.at(meas_idx).translation.data(),
-                            boards.at(board_id).poses_.at(meas_idx).rotation.coeffs().data(),
-                            pose_.translation.data(),
-                            pose_.rotation.coeffs().data());
+                        const double point_size =
+                            boards.at(board_id).config_.at(board_config_field_name_).at(point_id).size;
+                        const Eigen::Isometry3d board_from_point =
+                            Eigen::Translation3d(board_point_pose.translation) *
+                            Eigen::Isometry3d(board_point_pose.rotation);
+
+                        if (intrinsicsOptimizationActive())
+                        {
+                            residual_block_id = optimization_problem.AddResidualBlock(
+                                new Image2DVariableIntrinsicsCostFunctor::CostFunction(
+                                    new Image2DVariableIntrinsicsCostFunctor(
+                                        point_size, point_measurement, board_from_point, sigma_pixel_)),
+                                nullptr,
+                                boards.at(board_id).poses_.at(meas_idx).translation.data(),
+                                boards.at(board_id).poses_.at(meas_idx).rotation.coeffs().data(),
+                                pose_.translation.data(),
+                                pose_.rotation.coeffs().data(),
+                                intrinsics_.k.data(),
+                                intrinsics_.d.data());
+                        }
+                        else
+                        {
+                            residual_block_id = optimization_problem.AddResidualBlock(
+                                new Image2DCostFunctor::CostFunction(new Image2DCostFunctor(
+                                    point_size, point_measurement, board_from_point, intrinsics_, sigma_pixel_)),
+                                nullptr,
+                                boards.at(board_id).poses_.at(meas_idx).translation.data(),
+                                boards.at(board_id).poses_.at(meas_idx).rotation.coeffs().data(),
+                                pose_.translation.data(),
+                                pose_.rotation.coeffs().data());
+                        }
                     }
 
                     if (residual_block_id)
@@ -404,6 +806,11 @@ std::optional<Pose> Image2D::getBoardPoseFromLastMeasurement(const BoardID& boar
     if (!hasIntrinsics())
         return std::nullopt;
 
+    if (measurements_.empty() || measurements_.rbegin()->second.empty() ||
+        !measurements_.rbegin()->second.back().detections.count(board_id))
+    {
+        return std::nullopt;
+    }
     const Image2DBoardMeasurement& point_measurements = measurements_.rbegin()->second.back().detections.at(board_id);
 
     std::vector<cv::Point3f> object_points_cv;
@@ -451,8 +858,9 @@ std::optional<Pose> Image2D::getBoardPoseFromLastMeasurement(const BoardID& boar
 
     cv::Mat camera_matrix;
     cv::Mat dist_coeffs;
-    cv::eigen2cv(intrinsics_.intrinsic_matrix, camera_matrix);
-    cv::eigen2cv(intrinsics_.distortion_parameters, dist_coeffs);
+    const Eigen::Matrix3d intrinsic_matrix = intrinsics_.intrinsicMatrix();
+    cv::eigen2cv(intrinsic_matrix, camera_matrix);
+    cv::eigen2cv(intrinsics_.d, dist_coeffs);
 
     cv::Mat rvec_cv;
     cv::Mat tvec_cv;

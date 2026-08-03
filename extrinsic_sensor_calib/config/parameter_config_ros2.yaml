@@ -3,3 +3,4 @@
     max_measurement_age: 2.0
     use_optimized_sensor_pose_for_board_init: false
     max_solver_time: 30.0
+    automatic_measurements_interval: 1.0

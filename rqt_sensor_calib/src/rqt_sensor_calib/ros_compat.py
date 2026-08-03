@@ -20,7 +20,11 @@ if ROS_VERSION == "1":
         DetectionStatus,
         MeasurementIndex,
         MeasurementIndices,
+        CameraIntrinsicsStates,
         UtmPoint,
+        OptimizeIntrinsics,
+        OptimizeIntrinsicsArray,
+        ResetIntrinsics,
     )
     from std_msgs.msg import String, Empty, Bool
 
@@ -85,7 +89,11 @@ elif ROS_VERSION == "2":
         DetectionStatus,
         MeasurementIndex,
         MeasurementIndices,
+        CameraIntrinsicsStates,
         UtmPoint,
+        OptimizeIntrinsics,
+        OptimizeIntrinsicsArray,
+        ResetIntrinsics,
     )
     from std_msgs.msg import String, Empty, Bool
 

@@ -39,6 +39,7 @@
 #include <visualization_msgs/msg/marker.hpp>
 #include <Eigen/Geometry>
 
+#include <sensor_calib_msgs/msg/pose_uncertainty.hpp>
 #include <sensor_calib_msgs/msg/residual_group.hpp>
 
 #include "../core/sensors/sensor_registry.h"
@@ -141,6 +142,20 @@ SensorCalibROS2::SensorCalibROS2(const rclcpp::Node::SharedPtr& node) : node_(no
         [this](const std::vector<rclcpp::Parameter>& parameters) { return onSetParameters(parameters); });
 
     tf_init_attempts_ = static_cast<int>(node_->declare_parameter<int>("tf_init_attempts", 50));
+    yaml_dir_ = node_->declare_parameter<std::string>("yaml_dir", "");
+
+    const double auto_measure_interval =
+        node_->declare_parameter<double>("automatic_measurements_interval", 1.0);
+    auto_measure_timer_ = node_->create_wall_timer(std::chrono::duration<double>(auto_measure_interval),
+                                                   [this]()
+                                                   {
+                                                       if (!auto_measure_active_)
+                                                       {
+                                                           return;
+                                                       }
+                                                       core_.handleAutoMeasureTick(node_->now().seconds());
+                                                       publishResults();
+                                                   });
 }
 
 /// Init
@@ -351,6 +366,12 @@ std::map<FrameID, std::unique_ptr<Sensor>> SensorCalibROS2::loadSensorsFromConfi
                     SensorRegistry::createSensorFromConfig(sensor_loader, sensor_config, sensorLogger()))
             {
                 detector_topics_[sensor->frame_id_] = *detector_topic;
+                if (const Image2D* camera = dynamic_cast<const Image2D*>(sensor.get()))
+                {
+                    image_topics_[sensor->frame_id_] = sensor_config.string_params.count("image_topic")
+                                                           ? sensor_config.string_params.at("image_topic")
+                                                           : camera->cameraTopic() + "/image_color";
+                }
                 sensors.emplace(sensor->frame_id_, std::move(sensor));
             }
         }
@@ -388,6 +409,10 @@ SensorCalibROS2::loadBoardsFromConfig(const YAML::Node& board_root,
         else
         {
             board_description.name = "board_" + std::to_string(i);
+        }
+        if (board_yaml["handheld"] && board_yaml["handheld"].IsScalar())
+        {
+            board_description.handheld = board_yaml["handheld"].as<bool>(false);
         }
 
         for (const auto& member_entry : board_yaml)
@@ -470,6 +495,7 @@ void SensorCalibROS2::initPublishers() noexcept
         node_->create_publisher<sensor_calib_msgs::msg::DetectionStati>("~/detection_status", latched_qos);
     measurement_indices_pub_ =
         node_->create_publisher<sensor_calib_msgs::msg::MeasurementIndices>("~/measurement_indices", latched_qos);
+    intrinsics_pub_ = node_->create_publisher<sensor_calib_msgs::msg::CameraIntrinsicsStates>("~/intrinsics", latched_qos);
 }
 
 void SensorCalibROS2::initSensorSubscriptions() noexcept
@@ -499,6 +525,7 @@ void SensorCalibROS2::initSensorSubscriptions() noexcept
             sensor_subscribers_);
     }
 
+    updateCalibratedPreviewSubscriptions();
     publishDetectionStatus();
 }
 
@@ -536,6 +563,27 @@ void SensorCalibROS2::initRequestSubscriptions() noexcept
         "~/requests/measurements_to_use",
         1,
         [this](const sensor_calib_msgs::msg::UseResiduals::ConstSharedPtr msg) { updateUsedMeasurements(msg); }));
+    request_subscribers_.push_back(node_->create_subscription<sensor_calib_msgs::msg::OptimizeIntrinsicsArray>(
+        "~/requests/intrinsics_to_optimize",
+        1,
+        [this](const sensor_calib_msgs::msg::OptimizeIntrinsicsArray::ConstSharedPtr msg)
+        { updateOptimizedIntrinsics(msg); }));
+    request_subscribers_.push_back(node_->create_subscription<sensor_calib_msgs::msg::ResetIntrinsics>(
+        "~/requests/reset_intrinsics",
+        1,
+        [this](const sensor_calib_msgs::msg::ResetIntrinsics::ConstSharedPtr msg) { resetIntrinsicsRequest(msg); }));
+    request_subscribers_.push_back(node_->create_subscription<std_msgs::msg::Empty>(
+        "~/requests/compute_uncertainties",
+        1,
+        [this](const std_msgs::msg::Empty::ConstSharedPtr msg) { computeUncertaintiesRequest(msg); }));
+    request_subscribers_.push_back(node_->create_subscription<std_msgs::msg::String>(
+        "~/requests/write_camera_info_yaml",
+        1,
+        [this](const std_msgs::msg::String::ConstSharedPtr msg) { writeCameraInfoYamlRequest(msg); }));
+    request_subscribers_.push_back(node_->create_subscription<std_msgs::msg::Bool>(
+        "~/requests/auto_measure",
+        1,
+        [this](const std_msgs::msg::Bool::ConstSharedPtr msg) { autoMeasureRequest(msg); }));
     request_subscribers_.push_back(node_->create_subscription<sensor_calib_msgs::msg::OptimizeSensorPoses>(
         "~/requests/sensor_poses_to_optimize",
         1,
@@ -599,6 +647,26 @@ void SensorCalibROS2::resetBoardPoseRequest(const sensor_calib_msgs::msg::Reset:
 void SensorCalibROS2::previewRequest(const std_msgs::msg::Bool::ConstSharedPtr& msg) noexcept
 {
     core_.handlePreviewRequest(msg->data);
+    preview_active_ = msg->data;
+    updateCalibratedPreviewSubscriptions();
+}
+
+void SensorCalibROS2::updateCalibratedPreviewSubscriptions() noexcept
+{
+    preview_image_subscribers_.clear();
+    if (!preview_active_)
+    {
+        return;
+    }
+    for (const auto& sensor_elem : core_.sensors_)
+    {
+        if (!image_topics_.count(sensor_elem.first))
+        {
+            continue;
+        }
+        createCalibratedPreviewSubscription(
+            node_, core_, sensor_elem.first, image_topics_[sensor_elem.first], preview_image_subscribers_);
+    }
 }
 
 void SensorCalibROS2::updateUsedMeasurements(const sensor_calib_msgs::msg::UseResiduals::ConstSharedPtr& msg) noexcept
@@ -623,19 +691,67 @@ void SensorCalibROS2::updateOptimizedSensorPoses(
     }
 }
 
+void SensorCalibROS2::updateOptimizedIntrinsics(
+    const sensor_calib_msgs::msg::OptimizeIntrinsicsArray::ConstSharedPtr& msg) noexcept
+{
+    for (const sensor_calib_msgs::msg::OptimizeIntrinsics& camera : msg->cameras)
+    {
+        core_.handleOptimizeIntrinsicsRequest(
+            camera.frame_id, camera.camera_model, camera.optimize_k, camera.optimize_d);
+    }
+}
+
+void SensorCalibROS2::resetIntrinsicsRequest(const sensor_calib_msgs::msg::ResetIntrinsics::ConstSharedPtr& msg) noexcept
+{
+    core_.handleResetIntrinsicsRequest(msg->frame_id,
+                                       msg->mode == sensor_calib_msgs::msg::ResetIntrinsics::MODE_CAMERA_INFO
+                                           ? IntrinsicsResetMode::CameraInfo
+                                           : IntrinsicsResetMode::Trivial);
+}
+
+void SensorCalibROS2::computeUncertaintiesRequest(const std_msgs::msg::Empty::ConstSharedPtr&) noexcept
+{
+    core_.handleComputeUncertaintiesRequest();
+    publishResults();
+}
+
+void SensorCalibROS2::writeCameraInfoYamlRequest(const std_msgs::msg::String::ConstSharedPtr& msg) noexcept
+{
+    core_.writeCameraInfoYaml(msg->data.empty() ? yaml_dir_ : msg->data);
+}
+
+void SensorCalibROS2::autoMeasureRequest(const std_msgs::msg::Bool::ConstSharedPtr& msg) noexcept
+{
+    auto_measure_active_ = msg->data;
+    core_.intrinsics_changed_ = true;
+    log(LogLevel::Info,
+        "Measurement",
+        auto_measure_active_ ? "Intrinsics auto-capture started" : "Intrinsics auto-capture stopped");
+    core_.publishStatus(auto_measure_active_ ? "Intrinsics auto-capture started" : "Idle");
+}
+
 void SensorCalibROS2::updateVisualizedMeasurement(
     const sensor_calib_msgs::msg::MeasurementIndex::ConstSharedPtr& msg) noexcept
 {
     core_.handleVisualizedMeasurementRequest(msg->measurement_idx, msg->measurement_id);
 }
 
-void SensorCalibROS2::saveToFileRequest(const std_msgs::msg::String::ConstSharedPtr& msg) const noexcept
+void SensorCalibROS2::saveToFileRequest(const std_msgs::msg::String::ConstSharedPtr& msg) noexcept
 {
-    core_.saveToFile(msg->data);
+    core_.publishStatus("Saving '" + msg->data + "'...");
+    if (core_.saveToFile(msg->data))
+    {
+        core_.publishStatus("Saved '" + msg->data + "'");
+    }
+    else
+    {
+        core_.publishStatus("Saving '" + msg->data + "' failed");
+    }
 }
 
 void SensorCalibROS2::loadFromFileRequest(const std_msgs::msg::String::ConstSharedPtr& msg) noexcept
 {
+    core_.publishStatus("Loading '" + msg->data + "'...");
     if (core_.loadFromFile(msg->data))
     {
         initSensorSubscriptions();
@@ -720,6 +836,14 @@ void SensorCalibROS2::publishResults() noexcept
             pose_in_vehicle_coordinates.pose = estimated_pose.pose_in_vehicle_coordinate_system;
             sensor_poses_msg.poses_in_vehicle_coordinate_system.push_back(
                 toTransformStamped(reference_frame_id, pose_in_vehicle_coordinates, now));
+
+            sensor_calib_msgs::msg::PoseUncertainty uncertainty_msg;
+            uncertainty_msg.child_frame_id = estimated_pose.child_frame_id;
+            for (std::size_t i = 0; i < 6; i++)
+            {
+                uncertainty_msg.sigma[i] = estimated_pose.sigma[i];
+            }
+            sensor_poses_msg.uncertainties.push_back(uncertainty_msg);
         }
 
         sensor_poses_pub_->publish(sensor_poses_msg);
@@ -740,6 +864,38 @@ void SensorCalibROS2::publishResults() noexcept
         }
 
         board_poses_pub_->publish(board_poses_msg);
+    }
+
+    if (publish_data.publish_intrinsics)
+    {
+        sensor_calib_msgs::msg::CameraIntrinsicsStates intrinsics_msg;
+        intrinsics_msg.header.stamp = now;
+        intrinsics_msg.header.frame_id = reference_frame_id;
+        intrinsics_msg.auto_measure_active = auto_measure_active_;
+
+        for (const CameraIntrinsicsStateData& state : publish_data.intrinsics_states)
+        {
+            sensor_calib_msgs::msg::CameraIntrinsicsState state_msg;
+            state_msg.frame_id = state.frame_id;
+            state_msg.optimizable = state.optimizable;
+            state_msg.optimize_k = state.optimize_k;
+            state_msg.optimize_d = state.optimize_d;
+            state_msg.num_handheld_snapshots = state.num_handheld_snapshots;
+            state_msg.current.camera_model = state.current.camera_model;
+            for (std::size_t i = 0; i < 4; i++)
+            {
+                state_msg.current.k[i] = state.current.k[i];
+                state_msg.sigma_k[i] = state.sigma_k[i];
+            }
+            for (std::size_t i = 0; i < 8; i++)
+            {
+                state_msg.current.d[i] = state.current.d[i];
+                state_msg.sigma_d[i] = state.sigma_d[i];
+            }
+            intrinsics_msg.states.push_back(state_msg);
+        }
+
+        intrinsics_pub_->publish(intrinsics_msg);
     }
 
     if (publish_data.publish_measurement_indices)

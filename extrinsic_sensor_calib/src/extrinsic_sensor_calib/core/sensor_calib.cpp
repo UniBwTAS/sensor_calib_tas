@@ -11,6 +11,7 @@
  */
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -21,6 +22,7 @@
 #include <boost/archive/binary_iarchive.hpp>
 #include <boost/archive/binary_oarchive.hpp>
 
+#include "covariance.h"
 #include "sensor_calib.h"
 #include "sensors/cartesian_3d.h"
 #include "sensors/image_2d.h"
@@ -36,9 +38,32 @@ BOOST_CLASS_EXPORT_IMPLEMENT(Polar3D)
 SensorCalib::SensorCalib(FrameID reference_frame_id,
                          std::map<FrameID, std::unique_ptr<Sensor>>& sensors,
                          std::map<BoardID, Board>& boards)
-    : reference_frame_id_(reference_frame_id), boards_(boards)
+    : reference_frame_id_(reference_frame_id), boards_(boards), config_boards_(boards_)
 {
     sensors_.swap(sensors);
+}
+
+void SensorCalib::mergeConfigBoards() noexcept
+{
+    std::size_t num_added = 0;
+    for (const auto& board_elem : config_boards_)
+    {
+        if (!boards_.count(board_elem.first))
+        {
+            boards_.emplace(board_elem.first, board_elem.second);
+            num_added++;
+        }
+        else
+        {
+            boards_.at(board_elem.first).handheld_ = board_elem.second.handheld_;
+        }
+    }
+    if (num_added > 0)
+    {
+        log(LogLevel::Info,
+            "IO",
+            "Re-added " + std::to_string(num_added) + " boards from the board config after loading");
+    }
 }
 
 void SensorCalib::setLogger(Logger logger) noexcept
@@ -83,6 +108,10 @@ void SensorCalib::log(LogLevel level, std::string category, std::string text) co
 
 void SensorCalib::publishStatus(const std::string& status) noexcept
 {
+    if (suppress_status_)
+    {
+        return;
+    }
     status_msg_ = status;
     if (status_reporter_)
     {
@@ -221,7 +250,7 @@ void SensorCalib::initBoardPoses() noexcept
 
 /// Inputs
 
-void SensorCalib::measure(const bool new_board_pose, const double now_sec) noexcept
+void SensorCalib::measure(const bool new_board_pose, const double now_sec, const bool handheld_only) noexcept
 {
     log(LogLevel::Info, "Measurement", "Starting a new measurement process...");
 
@@ -232,15 +261,25 @@ void SensorCalib::measure(const bool new_board_pose, const double now_sec) noexc
 
     publishStatus("Collecting measurements");
 
+    const MeasurementIndex shared_idx = num_board_poses_ - 1;
     bool got_any_measurement = false;
     for (auto& sensor_elem : sensors_)
     {
         got_any_measurement = sensor_elem.second->takeCurrentMeasurement(
-                                  boards_, num_board_poses_ - 1, now_sec, config_.max_measurement_age) ||
+                                  boards_, shared_idx, now_sec, config_.max_measurement_age) ||
                               got_any_measurement;
     }
 
+    std::size_t num_splits = 0;
+    splitHandheldMeasurements(shared_idx, num_splits);
+
     publishStatus("Idle");
+
+    if (handheld_only)
+    {
+        discardSharedMeasurementAfterSplit(shared_idx, num_splits);
+        return;
+    }
 
     if (!got_any_measurement)
     {
@@ -251,6 +290,104 @@ void SensorCalib::measure(const bool new_board_pose, const double now_sec) noexc
     initBoardPoses();
 }
 
+void SensorCalib::splitHandheldMeasurements(const MeasurementIndex shared_idx, std::size_t& num_splits) noexcept
+{
+    for (auto& sensor_elem : sensors_)
+    {
+        for (auto& board_elem : boards_)
+        {
+            Board& board = board_elem.second;
+            if (!board.handheld_)
+            {
+                continue;
+            }
+
+            const MeasurementIndex split_idx = num_board_poses_;
+            if (!sensor_elem.second->splitLastMeasurement(shared_idx, board_elem.first, split_idx))
+            {
+                continue;
+            }
+            num_board_poses_++;
+            num_splits++;
+            handheld_snapshot_counts_[sensor_elem.first]++;
+
+            for (auto& other_elem : sensors_)
+            {
+                if (other_elem.first != sensor_elem.first)
+                {
+                    other_elem.second->appendEmptyMeasurements(split_idx, 1);
+                }
+            }
+
+            const std::optional<Pose> pose =
+                sensor_elem.second->getBoardPoseFromLastMeasurement(board_elem.first, board.config_);
+            board.poses_[split_idx] = pose ? convertToReferenceFrame(*pose, sensor_elem.first) : Pose();
+            board.initial_poses_[split_idx] = board.poses_.at(split_idx);
+            if (!pose)
+            {
+                log(LogLevel::Warn,
+                    "Measurement",
+                    "Could not initialize the board pose of handheld snapshot " + timeIndexStr(split_idx));
+            }
+
+            log(LogLevel::Info,
+                "Measurement",
+                "Handheld snapshot of '" + board_elem.first + "' by '" + sensor_elem.first + "' as measurement " +
+                    timeIndexStr(split_idx));
+        }
+    }
+}
+
+void SensorCalib::handleAutoMeasureTick(const double now_sec) noexcept
+{
+    if (!initialized_)
+    {
+        return;
+    }
+
+    const int num_before = num_board_poses_;
+    suppress_status_ = true;
+    measure(true, now_sec, true);
+    suppress_status_ = false;
+    if (num_board_poses_ == num_before)
+    {
+        publishStatus("Intrinsics auto-capture: waiting for handheld board detections");
+        return;
+    }
+
+    invalidateUncertainties();
+    board_poses_changed_ = true;
+    measurements_changed_ = true;
+    suppress_status_ = true;
+    calibrate(false);
+    suppress_status_ = false;
+
+    std::size_t total_snapshots = 0;
+    for (const auto& count_elem : handheld_snapshot_counts_)
+    {
+        total_snapshots += count_elem.second;
+    }
+    publishStatus("Intrinsics auto-capture: " + std::to_string(total_snapshots) + " handheld snapshots");
+}
+
+void SensorCalib::discardSharedMeasurementAfterSplit(const MeasurementIndex shared_idx,
+                                                     const std::size_t num_splits) noexcept
+{
+    for (auto& sensor_elem : sensors_)
+    {
+        sensor_elem.second->eraseMeasurementIndex(shared_idx);
+    }
+    for (auto& board_elem : boards_)
+    {
+        board_elem.second.poses_.erase(shared_idx);
+        board_elem.second.initial_poses_.erase(shared_idx);
+    }
+    if (num_splits == 0 && shared_idx == static_cast<MeasurementIndex>(num_board_poses_ - 1))
+    {
+        num_board_poses_--;
+    }
+}
+
 void SensorCalib::deleteLastMeasurement() noexcept
 {
     if (num_board_poses_ == 0)
@@ -259,6 +396,7 @@ void SensorCalib::deleteLastMeasurement() noexcept
     }
 
     log(LogLevel::Warn, "Measurement", "Deleting last measurement");
+    invalidateUncertainties();
 
     const MeasurementIndex current_measurement_index = num_board_poses_ - 1;
     std::size_t measurements_for_measurement_index = 0;
@@ -287,15 +425,16 @@ void SensorCalib::deleteLastMeasurement() noexcept
     num_board_poses_--;
 }
 
-void SensorCalib::importSaved(SensorCalib other) noexcept
+bool SensorCalib::importSaved(SensorCalib other) noexcept
 {
-    if (num_board_poses_ == 0)
+    if (num_board_poses_ == 0 && (reference_frame_id_.empty() || other.reference_frame_id_ == reference_frame_id_))
     {
         const Logger logger = logger_;
         const StatusReporter status_reporter = status_reporter_;
         const SensorCalibConfig config = config_;
         const bool initialized = initialized_;
         const std::string status_msg = status_msg_;
+        std::map<BoardID, Board> config_boards = config_boards_;
 
         *this = std::move(other);
         logger_ = logger;
@@ -303,8 +442,23 @@ void SensorCalib::importSaved(SensorCalib other) noexcept
         config_ = config;
         initialized_ = initialized;
         status_msg_ = status_msg;
+        config_boards_ = std::move(config_boards);
+        mergeConfigBoards();
+        intrinsics_changed_ = true;
         bindSensorLoggers();
-        return;
+        return true;
+    }
+
+    return mergeSaved(std::move(other));
+}
+
+bool SensorCalib::mergeSaved(SensorCalib other) noexcept
+{
+    if (other.reference_frame_id_ != reference_frame_id_ && !sensors_.count(other.reference_frame_id_))
+    {
+        publishStatus("Merging failed: reference frame '" + other.reference_frame_id_ +
+                      "' is not a sensor of this session, load the main session first");
+        return false;
     }
 
     const std::function<void(const std::map<MeasurementIndex, Pose>&, std::map<MeasurementIndex, Pose>&)>
@@ -358,6 +512,16 @@ void SensorCalib::importSaved(SensorCalib other) noexcept
         if (other.sensors_.count(sensor_elem.first))
         {
             current_sensor.mergeMeasurementsFrom(*other.sensors_.at(sensor_elem.first), num_board_poses_);
+            Image2D* current_camera = dynamic_cast<Image2D*>(&current_sensor);
+            const Image2D* other_camera = dynamic_cast<const Image2D*>(other.sensors_.at(sensor_elem.first).get());
+            if (current_camera != nullptr && other_camera != nullptr && other_camera->hasIntrinsics())
+            {
+                current_camera->initializeIntrinsics(other_camera->intrinsics_);
+                intrinsics_changed_ = true;
+                log(LogLevel::Info,
+                    "Intrinsics",
+                    "Initialized intrinsics for '" + sensor_elem.first + "' from the merged session");
+            }
         }
         else
         {
@@ -365,7 +529,14 @@ void SensorCalib::importSaved(SensorCalib other) noexcept
         }
     }
 
+    for (const auto& count_elem : other.handheld_snapshot_counts_)
+    {
+        handheld_snapshot_counts_[count_elem.first] += count_elem.second;
+        intrinsics_changed_ = true;
+    }
+
     num_board_poses_ += other.num_board_poses_;
+    return true;
 }
 
 void SensorCalib::verify() noexcept
@@ -375,6 +546,7 @@ void SensorCalib::verify() noexcept
     SensorCalibConfig verification_config = config_;
     verification_config.set_all_sensor_poses_constant = true;
     verification_config.set_all_board_poses_constant = false;
+    verification_config.set_all_intrinsics_constant = true;
 
     setConfig(verification_config);
     calibrate(true);
@@ -386,6 +558,7 @@ void SensorCalib::verify() noexcept
 void SensorCalib::handleMeasureRequest(const bool new_board_pose, const double now_sec) noexcept
 {
     measure(new_board_pose, now_sec);
+    invalidateUncertainties();
     board_poses_changed_ = true;
     measurements_changed_ = true;
     calibrate(false);
@@ -427,6 +600,7 @@ void SensorCalib::handleSensorPoseResetRequest(const FrameID& from_frame_id,
                                                const bool reset_translation_z,
                                                const bool reset_rotation) noexcept
 {
+    invalidateUncertainties();
     const auto apply_reset_pose = [&](Sensor& sensor, const Pose& reset_pose)
     {
         if (reset_translation_x)
@@ -486,6 +660,7 @@ void SensorCalib::handleSensorPoseResetRequest(const FrameID& from_frame_id,
 
 void SensorCalib::handleBoardPoseResetRequest(const FrameID& from_frame_id, const FrameID& to_frame_id) noexcept
 {
+    invalidateUncertainties();
     if (from_frame_id.empty() && to_frame_id.empty())
     {
         for (auto& board_elem : boards_)
@@ -511,7 +686,138 @@ void SensorCalib::handleMeasurementUsageRequest(const FrameID& sensor_frame_id,
     if (!sensors_.count(sensor_frame_id))
         return;
 
+    invalidateUncertainties();
     sensors_.at(sensor_frame_id)->measurement_usage_[measurement_name] = use;
+}
+
+static std::string yamlDataLine(const std::vector<double>& values) noexcept
+{
+    std::ostringstream out;
+    out << std::setprecision(17) << "  data: [";
+    for (std::size_t i = 0; i < values.size(); i++)
+        out << values[i] << (i + 1 < values.size() ? ", " : "");
+    out << "]";
+    return out.str();
+}
+
+bool SensorCalib::writeCameraInfoYaml(const std::string& directory) noexcept
+{
+    bool all_ok = true;
+    std::size_t num_written = 0;
+    for (const auto& sensor_elem : sensors_)
+    {
+        const Image2D* camera = dynamic_cast<const Image2D*>(sensor_elem.second.get());
+        if (camera == nullptr || camera->yaml_file_.empty())
+        {
+            continue;
+        }
+        const CameraIntrinsics& intrinsics = camera->intrinsics_;
+        if (intrinsics.img_width <= 0 || intrinsics.img_height <= 0)
+        {
+            log(LogLevel::Error, "IO", "Intrinsics of '" + sensor_elem.first + "' unknown, no yaml written");
+            all_ok = false;
+            continue;
+        }
+        const std::string& yaml_file = camera->yaml_file_;
+        const std::string path =
+            directory.empty() || yaml_file.front() == '/' ? yaml_file : directory + "/" + yaml_file;
+
+        const Eigen::Matrix3d intrinsic_matrix = intrinsics.fullIntrinsicMatrix();
+        const Eigen::Matrix<double, 3, 4> projection = intrinsics.fullProjectionMatrix();
+        const int num_distortion = (camera->camera_model_ == "rational_polynomial" ? 8 : 5);
+        const Eigen::Matrix<double, 3, 3, Eigen::RowMajor> intrinsic_row_major = intrinsic_matrix;
+        const std::string camera_matrix_line =
+            yamlDataLine(std::vector<double>(intrinsic_row_major.data(), intrinsic_row_major.data() + 9));
+        const Eigen::Matrix<double, 3, 4, Eigen::RowMajor> projection_row_major = projection;
+        const std::string projection_line =
+            yamlDataLine(std::vector<double>(projection_row_major.data(), projection_row_major.data() + 12));
+        const std::string distortion_line =
+            yamlDataLine(std::vector<double>(intrinsics.d.data(), intrinsics.d.data() + num_distortion));
+        const std::string model_line = "distortion_model: " + camera->camera_model_;
+        const std::string cols_line = "  cols: " + std::to_string(num_distortion);
+
+        std::vector<std::string> lines;
+        std::ifstream in(path);
+        std::string line;
+        while (std::getline(in, line))
+        {
+            if (line.rfind("distortion_model:", 0) == 0)
+            {
+                lines.push_back(model_line);
+                continue;
+            }
+            lines.push_back(line);
+            const bool camera_matrix_block = line.rfind("camera_matrix:", 0) == 0;
+            const bool distortion_block = line.rfind("distortion_coefficients:", 0) == 0;
+            const bool projection_block = line.rfind("projection_matrix:", 0) == 0;
+            if (!camera_matrix_block && !distortion_block && !projection_block)
+            {
+                continue;
+            }
+            while (std::getline(in, line))
+            {
+                if (line.rfind("  data:", 0) == 0)
+                {
+                    lines.push_back(camera_matrix_block ? camera_matrix_line
+                                                        : distortion_block ? distortion_line : projection_line);
+                    break;
+                }
+                lines.push_back(distortion_block && line.rfind("  cols:", 0) == 0 ? cols_line : line);
+            }
+        }
+        in.close();
+
+        if (lines.empty())
+        {
+            lines = {"image_width: " + std::to_string(static_cast<int>(intrinsics.full_width)),
+                     "image_height: " + std::to_string(static_cast<int>(intrinsics.full_height)),
+                     "camera_name: " + sensor_elem.first,
+                     "camera_matrix:",
+                     "  rows: 3",
+                     "  cols: 3",
+                     camera_matrix_line,
+                     model_line,
+                     "distortion_coefficients:",
+                     "  rows: 1",
+                     cols_line,
+                     distortion_line,
+                     "rectification_matrix:",
+                     "  rows: 3",
+                     "  cols: 3",
+                     "  data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]",
+                     "projection_matrix:",
+                     "  rows: 3",
+                     "  cols: 4",
+                     projection_line,
+                     "roi:",
+                     "  width: " + std::to_string(static_cast<int>(intrinsics.img_width)),
+                     "  height: " + std::to_string(static_cast<int>(intrinsics.img_height)),
+                     "  x_offset: " + std::to_string(static_cast<int>(intrinsics.roi_x_offset)),
+                     "  y_offset: " + std::to_string(static_cast<int>(intrinsics.roi_y_offset)),
+                     "  do_rectify: true"};
+            log(LogLevel::Info, "IO", "'" + path + "' not found, creating it");
+        }
+
+        std::ofstream out(path);
+        if (!out.good())
+        {
+            log(LogLevel::Error, "IO", "Cannot write '" + path + "'");
+            all_ok = false;
+            continue;
+        }
+        for (const std::string& out_line : lines)
+            out << out_line << "\n";
+        num_written++;
+        log(LogLevel::Info, "IO", "Wrote '" + path + "'");
+    }
+
+    if (num_written == 0)
+    {
+        log(LogLevel::Warn, "IO", "No camera with a configured yaml_file and known intrinsics");
+    }
+    publishStatus(all_ok ? "Wrote camera_info yaml for " + std::to_string(num_written) + " cameras"
+                         : "Writing camera_info yaml files failed");
+    return all_ok;
 }
 
 void SensorCalib::handleOptimizeSensorPoseRequest(const FrameID& from_frame_id,
@@ -523,6 +829,10 @@ void SensorCalib::handleOptimizeSensorPoseRequest(const FrameID& from_frame_id,
 {
     if (from_frame_id != reference_frame_id_ || !sensors_.count(to_frame_id))
     {
+        log(LogLevel::Warn,
+            "Optimization",
+            "Ignoring optimize-pose request '" + from_frame_id + "' -> '" + to_frame_id +
+                "' (reference frame is '" + reference_frame_id_ + "')");
         return;
     }
 
@@ -531,6 +841,54 @@ void SensorCalib::handleOptimizeSensorPoseRequest(const FrameID& from_frame_id,
     optimize_pose.optimize_translation_y = optimize_translation_y;
     optimize_pose.optimize_translation_z = optimize_translation_z;
     optimize_pose.optimize_rotation = optimize_rotation;
+    log(LogLevel::Info,
+        "Optimization",
+        "Optimize pose of '" + to_frame_id + "': t=[" + std::to_string(optimize_translation_x) + "," +
+            std::to_string(optimize_translation_y) + "," + std::to_string(optimize_translation_z) +
+            "], rot=" + std::to_string(optimize_rotation));
+}
+
+void SensorCalib::handleOptimizeIntrinsicsRequest(const FrameID& frame_id,
+                                                  const std::string& camera_model,
+                                                  const bool optimize_k,
+                                                  const bool optimize_d) noexcept
+{
+    if (!sensors_.count(frame_id))
+    {
+        return;
+    }
+
+    Image2D* camera = dynamic_cast<Image2D*>(sensors_.at(frame_id).get());
+    if (camera == nullptr)
+    {
+        return;
+    }
+
+    camera->applyIntrinsicsOptimizeRequest(camera_model, optimize_k, optimize_d);
+    invalidateUncertainties();
+}
+
+void SensorCalib::handleResetIntrinsicsRequest(const FrameID& frame_id, const IntrinsicsResetMode mode) noexcept
+{
+    bool any_reset = false;
+    for (auto& sensor_elem : sensors_)
+    {
+        if (!frame_id.empty() && frame_id != "all" && sensor_elem.first != frame_id)
+        {
+            continue;
+        }
+        if (Image2D* camera = dynamic_cast<Image2D*>(sensor_elem.second.get()))
+        {
+            any_reset |= camera->resetIntrinsics(mode);
+        }
+    }
+
+    invalidateUncertainties();
+    if (any_reset)
+    {
+        debug_view_changed_ = true;
+        residuals_changed_ = true;
+    }
 }
 
 void SensorCalib::handleVisualizedMeasurementRequest(const int measurement_idx, const int measurement_id) noexcept
@@ -564,6 +922,7 @@ bool SensorCalib::saveToFile(const std::string& path) const noexcept
     }
 }
 
+
 bool SensorCalib::loadFromFile(const std::string& path) noexcept
 {
     log(LogLevel::Info, "IO", "Loading from file '" + path + "'");
@@ -572,6 +931,7 @@ bool SensorCalib::loadFromFile(const std::string& path) noexcept
     if (!input_stream.good())
     {
         log(LogLevel::Warn, "IO", "Failed to open file '" + path + "' for reading");
+        publishStatus("Loading '" + path + "' failed: cannot open file");
         return false;
     }
 
@@ -580,21 +940,345 @@ bool SensorCalib::loadFromFile(const std::string& path) noexcept
         boost::archive::binary_iarchive archive(input_stream);
         SensorCalib other_sensor_calib;
         archive >> other_sensor_calib;
-        importSaved(std::move(other_sensor_calib));
+        if (!importSaved(std::move(other_sensor_calib)))
+        {
+            return false;
+        }
         sensor_poses_changed_ = true;
         board_poses_changed_ = true;
         measurements_changed_ = true;
         calibrate(false);
+        publishStatus("Loaded '" + path + "', " + std::to_string(num_board_poses_) + " board poses");
         return true;
     }
     catch (const std::exception& exception)
     {
         log(LogLevel::Warn, "IO", "Exception loading file '" + path + "': " + std::string(exception.what()));
+        publishStatus("Loading '" + path + "' failed: " + std::string(exception.what()));
         return false;
     }
 }
 
 /// Calibration
+
+std::map<FrameID, MeasurementResidualBlocks> SensorCalib::buildProblem(ceres::Problem& optimization_problem,
+                                                                       const bool solve) noexcept
+{
+    const std::function<bool(const Sensor&)> set_sensor_pose_constant = [this](const Sensor& sensor)
+    { return config_.set_all_sensor_poses_constant || sensor.frame_id_ == reference_frame_id_; };
+
+    for (auto& sensor_elem : sensors_)
+    {
+        sensor_elem.second->addParameterBlocks(optimization_problem,
+                                               set_sensor_pose_constant(*sensor_elem.second),
+                                               config_.set_all_intrinsics_constant);
+    }
+
+    for (auto& board_elem : boards_)
+    {
+        board_elem.second.addParameterBlocks(optimization_problem, config_.set_all_board_poses_constant);
+    }
+
+    std::map<FrameID, MeasurementResidualBlocks> measurement_residual_blocks;
+    for (auto& sensor_elem : sensors_)
+    {
+        measurement_residual_blocks[sensor_elem.first] =
+            sensor_elem.second->addResidualBlocks(optimization_problem, boards_, solve);
+    }
+
+    return measurement_residual_blocks;
+}
+
+// Connected components of the residual graph that contain no constant pose block are
+// gauge-free: all their poses can be transformed rigidly without changing any residual.
+// Returns the free sensor poses per unanchored component.
+std::vector<std::set<FrameID>>
+SensorCalib::unanchoredPoseComponents(ceres::Problem& optimization_problem) const noexcept
+{
+    std::map<const double*, const double*> parent;
+    const std::function<const double*(const double*)> find_root = [&parent](const double* block) noexcept
+    {
+        if (!parent.count(block))
+        {
+            parent[block] = block;
+        }
+        const double* root = block;
+        while (parent.at(root) != root)
+        {
+            root = parent.at(root);
+        }
+        while (parent.at(block) != root)
+        {
+            const double* next = parent.at(block);
+            parent[block] = root;
+            block = next;
+        }
+        return root;
+    };
+
+    std::vector<ceres::ResidualBlockId> residual_block_ids;
+    optimization_problem.GetResidualBlocks(&residual_block_ids);
+    std::vector<double*> residual_parameter_blocks;
+    for (const ceres::ResidualBlockId& residual_block_id : residual_block_ids)
+    {
+        optimization_problem.GetParameterBlocksForResidualBlock(residual_block_id, &residual_parameter_blocks);
+        for (std::size_t i = 1; i < residual_parameter_blocks.size(); i++)
+        {
+            parent[find_root(residual_parameter_blocks[i])] = find_root(residual_parameter_blocks[0]);
+        }
+    }
+
+    std::set<const double*> anchored_roots;
+    const auto mark_root_if_constant_pose = [&](const double* pose_block)
+    {
+        if (parent.count(pose_block) &&
+            optimization_problem.IsParameterBlockConstant(const_cast<double*>(pose_block)))
+        {
+            anchored_roots.insert(find_root(pose_block));
+        }
+    };
+    for (const auto& sensor_elem : sensors_)
+    {
+        mark_root_if_constant_pose(sensor_elem.second->pose_.translation.data());
+        mark_root_if_constant_pose(sensor_elem.second->pose_.rotation.coeffs().data());
+    }
+    for (const auto& board_elem : boards_)
+    {
+        for (const auto& pose_elem : board_elem.second.poses_)
+        {
+            mark_root_if_constant_pose(pose_elem.second.translation.data());
+            mark_root_if_constant_pose(pose_elem.second.rotation.coeffs().data());
+        }
+    }
+
+    std::map<const double*, std::set<FrameID>> unanchored_component_sensors;
+    for (const auto& sensor_elem : sensors_)
+    {
+        const auto collect_if_free = [&](const double* pose_block)
+        {
+            if (parent.count(pose_block) &&
+                !optimization_problem.IsParameterBlockConstant(const_cast<double*>(pose_block)))
+            {
+                const double* root = find_root(pose_block);
+                if (!anchored_roots.count(root))
+                {
+                    unanchored_component_sensors[root].insert(sensor_elem.first);
+                }
+            }
+        };
+        collect_if_free(sensor_elem.second->pose_.translation.data());
+        collect_if_free(sensor_elem.second->pose_.rotation.coeffs().data());
+    }
+
+    std::vector<std::set<FrameID>> components;
+    for (auto& component_elem : unanchored_component_sensors)
+    {
+        components.push_back(std::move(component_elem.second));
+    }
+    return components;
+}
+
+void SensorCalib::computeUncertainties(ceres::Problem& optimization_problem) noexcept
+{
+    log(LogLevel::Info, "Optimization", "Computing uncertainties...");
+    publishStatus("Computing uncertainties...");
+
+    std::vector<double*> temporarily_fixed;
+    const auto fix_block = [&](double* parameter_block)
+    {
+        if (optimization_problem.HasParameterBlock(parameter_block) &&
+            !optimization_problem.IsParameterBlockConstant(parameter_block))
+        {
+            optimization_problem.SetParameterBlockConstant(parameter_block);
+            temporarily_fixed.push_back(parameter_block);
+        }
+    };
+    const auto fix_block_if_unobserved = [&](double* parameter_block)
+    {
+        if (!optimization_problem.HasParameterBlock(parameter_block) ||
+            optimization_problem.IsParameterBlockConstant(parameter_block))
+        {
+            return;
+        }
+        std::vector<ceres::ResidualBlockId> residual_blocks;
+        optimization_problem.GetResidualBlocksForParameterBlock(parameter_block, &residual_blocks);
+        if (residual_blocks.empty())
+        {
+            fix_block(parameter_block);
+        }
+    };
+
+    for (auto& sensor_elem : sensors_)
+    {
+        Sensor& sensor = *sensor_elem.second;
+        fix_block_if_unobserved(sensor.pose_.translation.data());
+        fix_block_if_unobserved(sensor.pose_.rotation.coeffs().data());
+        if (Image2D* camera = dynamic_cast<Image2D*>(&sensor))
+        {
+            fix_block_if_unobserved(const_cast<double*>(camera->intrinsics_.k.data()));
+            fix_block_if_unobserved(const_cast<double*>(camera->intrinsics_.d.data()));
+        }
+    }
+
+    const auto restore_blocks = [&]()
+    {
+        for (double* parameter_block : temporarily_fixed)
+        {
+            optimization_problem.SetParameterBlockVariable(parameter_block);
+        }
+    };
+
+    for (const std::set<FrameID>& component_sensors : unanchoredPoseComponents(optimization_problem))
+    {
+        if (component_sensors.size() == 1)
+        {
+            const FrameID& frame_id = *component_sensors.begin();
+            Sensor& sensor = *sensors_.at(frame_id);
+            fix_block(sensor.pose_.translation.data());
+            fix_block(sensor.pose_.rotation.coeffs().data());
+            log(LogLevel::Info,
+                "Optimization",
+                "Holding the pose of '" + frame_id +
+                    "' constant for the uncertainty computation: it is not connected to the reference sensor");
+        }
+        else if (component_sensors.size() > 1)
+        {
+            std::string sensor_names;
+            for (const FrameID& frame_id : component_sensors)
+            {
+                sensor_names += (sensor_names.empty() ? "" : ", ") + frame_id;
+            }
+            restore_blocks();
+            log(LogLevel::Warn,
+                "Optimization",
+                "Uncertainty computation failed: the sensors " + sensor_names +
+                    " are connected to each other but not to the reference sensor. Disable pose "
+                    "optimization for one of them to define a local reference and retry.");
+            publishStatus("Uncertainties failed: " + sensor_names +
+                          " not connected to the reference sensor, disable pose optimization for "
+                          "one of them and retry");
+            return;
+        }
+    }
+
+    bool any_variable_block = false;
+    const auto check_variable = [&](const double* parameter_block)
+    {
+        if (optimization_problem.HasParameterBlock(parameter_block) &&
+            !optimization_problem.IsParameterBlockConstant(const_cast<double*>(parameter_block)))
+        {
+            any_variable_block = true;
+        }
+    };
+    for (auto& sensor_elem : sensors_)
+    {
+        Sensor& sensor = *sensor_elem.second;
+        check_variable(sensor.pose_.translation.data());
+        check_variable(sensor.pose_.rotation.coeffs().data());
+        if (const Image2D* camera = dynamic_cast<const Image2D*>(&sensor))
+        {
+            check_variable(camera->intrinsics_.k.data());
+            check_variable(camera->intrinsics_.d.data());
+        }
+    }
+
+    if (!any_variable_block)
+    {
+        restore_blocks();
+        log(LogLevel::Warn, "Optimization", "No variable parameter blocks, skipping uncertainty computation");
+        publishStatus("Idle");
+        return;
+    }
+
+    const std::chrono::steady_clock::time_point start_time = std::chrono::steady_clock::now();
+    NormalEquationsCovariance covariance;
+    const bool computed = covariance.compute(optimization_problem);
+    if (computed)
+    {
+        for (auto& sensor_elem : sensors_)
+        {
+            sensor_elem.second->extractUncertainties(covariance, optimization_problem);
+        }
+    }
+    const double duration_sec =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time).count();
+    restore_blocks();
+
+    if (!computed)
+    {
+        log(LogLevel::Warn,
+            "Optimization",
+            "Uncertainty computation failed: the problem is rank deficient. Some parameters are "
+            "unobservable, e.g. the pose of a camera that is only observed via handheld boards. "
+            "Disable optimization of the unobservable sensor poses or intrinsics and retry.");
+        publishStatus("Uncertainties failed: disable optimization of the unobservable sensor poses "
+                      "or intrinsics and retry");
+        return;
+    }
+
+    sensor_poses_changed_ = true;
+    intrinsics_changed_ = true;
+
+    std::ostringstream done_stream;
+    done_stream << "Uncertainty computation done (" << std::fixed << std::setprecision(1) << duration_sec
+                << " s)";
+    log(LogLevel::Info, "Optimization", done_stream.str());
+    for (const auto& sensor_elem : sensors_)
+    {
+        const Sensor& sensor = *sensor_elem.second;
+        std::ostringstream sigma_stream;
+        sigma_stream << std::setprecision(4) << "Sigmas '" << sensor_elem.first << "': pose [";
+        for (std::size_t i = 0; i < sensor.pose_sigma_.size(); i++)
+        {
+            sigma_stream << (i > 0 ? " " : "") << sensor.pose_sigma_[i];
+        }
+        sigma_stream << "]";
+        if (const Image2D* camera = dynamic_cast<const Image2D*>(&sensor))
+        {
+            const CameraIntrinsicsStateData state = camera->intrinsicsState();
+            sigma_stream << " k [";
+            for (std::size_t i = 0; i < state.sigma_k.size(); i++)
+            {
+                sigma_stream << (i > 0 ? " " : "") << state.sigma_k[i];
+            }
+            sigma_stream << "] d [";
+            for (std::size_t i = 0; i < state.sigma_d.size(); i++)
+            {
+                sigma_stream << (i > 0 ? " " : "") << state.sigma_d[i];
+            }
+            sigma_stream << "]";
+        }
+        log(LogLevel::Info, "Optimization", sigma_stream.str());
+    }
+    publishStatus("Idle");
+}
+
+void SensorCalib::clearUncertainties() noexcept
+{
+    for (auto& sensor_elem : sensors_)
+    {
+        sensor_elem.second->clearUncertainties();
+    }
+}
+
+void SensorCalib::invalidateUncertainties() noexcept
+{
+    clearUncertainties();
+    sensor_poses_changed_ = true;
+    intrinsics_changed_ = true;
+}
+
+void SensorCalib::handleComputeUncertaintiesRequest() noexcept
+{
+    if (!initialized_)
+    {
+        return;
+    }
+
+    ceres::Problem optimization_problem;
+    buildProblem(optimization_problem, true);
+    computeUncertainties(optimization_problem);
+}
 
 void SensorCalib::calibrate(const bool solve) noexcept
 {
@@ -609,25 +1293,8 @@ void SensorCalib::calibrate(const bool solve) noexcept
     }
 
     ceres::Problem optimization_problem;
-    const std::function<bool(const Sensor&)> set_sensor_pose_constant = [this](const Sensor& sensor)
-    { return config_.set_all_sensor_poses_constant || sensor.frame_id_ == reference_frame_id_; };
-
-    for (auto& sensor_elem : sensors_)
-    {
-        sensor_elem.second->addParameterBlocks(optimization_problem, set_sensor_pose_constant(*sensor_elem.second));
-    }
-
-    for (auto& board_elem : boards_)
-    {
-        board_elem.second.addParameterBlocks(optimization_problem, config_.set_all_board_poses_constant);
-    }
-
-    std::map<FrameID, MeasurementResidualBlocks> measurement_residual_blocks;
-    for (auto& sensor_elem : sensors_)
-    {
-        measurement_residual_blocks[sensor_elem.first] =
-            sensor_elem.second->addResidualBlocks(optimization_problem, boards_, solve);
-    }
+    std::map<FrameID, MeasurementResidualBlocks> measurement_residual_blocks =
+        buildProblem(optimization_problem, solve);
 
     if (solve)
     {
@@ -647,6 +1314,8 @@ void SensorCalib::calibrate(const bool solve) noexcept
 
         ceres::Solver::Summary summary;
         ceres::Solve(solve_options, &optimization_problem, &summary);
+        clearUncertainties();
+        intrinsics_changed_ = true;
         log(LogLevel::Info,
             "Optimization",
             std::string(summary.BriefReport().c_str()) +
@@ -711,6 +1380,7 @@ void SensorCalib::republishResults() noexcept
     measurements_changed_ = true;
     residuals_changed_ = true;
     debug_view_changed_ = true;
+    intrinsics_changed_ = true;
 }
 
 SensorCalibPublishData SensorCalib::publishResults() noexcept
@@ -861,6 +1531,24 @@ SensorCalibPublishData SensorCalib::publishResults() noexcept
         data.publish_measurement_indices = true;
         data.measurement_indices = measurement_indices;
         measurements_changed_ = false;
+    }
+
+    if (intrinsics_changed_)
+    {
+        data.publish_intrinsics = true;
+        for (const auto& sensor_elem : sensors_)
+        {
+            if (const Image2D* camera = dynamic_cast<const Image2D*>(sensor_elem.second.get()))
+            {
+                CameraIntrinsicsStateData state = camera->intrinsicsState();
+                if (handheld_snapshot_counts_.count(sensor_elem.first))
+                {
+                    state.num_handheld_snapshots = handheld_snapshot_counts_.at(sensor_elem.first);
+                }
+                data.intrinsics_states.push_back(state);
+            }
+        }
+        intrinsics_changed_ = false;
     }
 
     data.measurement_markers = measurement_markers;

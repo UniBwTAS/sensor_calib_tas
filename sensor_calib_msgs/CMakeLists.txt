@@ -13,6 +13,9 @@ if(DEFINED ENV{ROS_VERSION} AND "$ENV{ROS_VERSION}" STREQUAL "1")
   )
 
   add_message_files(DIRECTORY msg FILES
+    CameraIntrinsics.msg
+    CameraIntrinsicsState.msg
+    CameraIntrinsicsStates.msg
     CartesianPointMeasurement.msg
     CartesianPointMeasurements.msg
     DetectionStati.msg
@@ -20,11 +23,15 @@ if(DEFINED ENV{ROS_VERSION} AND "$ENV{ROS_VERSION}" STREQUAL "1")
     EstimatedPoses.msg
     MeasurementIndex.msg
     MeasurementIndices.msg
+    OptimizeIntrinsics.msg
+    OptimizeIntrinsicsArray.msg
     OptimizeSensorPose.msg
     OptimizeSensorPoses.msg
     PolarPointMeasurement.msg
     PolarPointMeasurements.msg
+    PoseUncertainty.msg
     Reset.msg
+    ResetIntrinsics.msg
     Residual.msg
     ResidualGroup.msg
     Residuals.msg
@@ -49,6 +56,9 @@ elseif(DEFINED ENV{ROS_VERSION} AND "$ENV{ROS_VERSION}" STREQUAL "2")
   find_package(builtin_interfaces REQUIRED)
 
   rosidl_generate_interfaces(${PROJECT_NAME}
+    "msg/CameraIntrinsics.msg"
+    "msg/CameraIntrinsicsState.msg"
+    "msg/CameraIntrinsicsStates.msg"
     "msg/CartesianPointMeasurement.msg"
     "msg/CartesianPointMeasurements.msg"
     "msg/DetectionStati.msg"
@@ -56,11 +66,15 @@ elseif(DEFINED ENV{ROS_VERSION} AND "$ENV{ROS_VERSION}" STREQUAL "2")
     "msg/EstimatedPoses.msg"
     "msg/MeasurementIndex.msg"
     "msg/MeasurementIndices.msg"
+    "msg/OptimizeIntrinsics.msg"
+    "msg/OptimizeIntrinsicsArray.msg"
     "msg/OptimizeSensorPose.msg"
     "msg/OptimizeSensorPoses.msg"
     "msg/PolarPointMeasurement.msg"
     "msg/PolarPointMeasurements.msg"
+    "msg/PoseUncertainty.msg"
     "msg/Reset.msg"
+    "msg/ResetIntrinsics.msg"
     "msg/Residual.msg"
     "msg/ResidualGroup.msg"
     "msg/Residuals.msg"
