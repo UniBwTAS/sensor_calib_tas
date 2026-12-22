@@ -1,0 +1,44 @@
+<!-- demo.launch.xml / calibrate_mucar3.launch.xml without rviz2 and rqt -->
+<launch>
+  <arg name="live" default="false"/>
+  <let name="share" value="$(find-pkg-share extrinsic_sensor_calib)"/>
+
+  <group if="$(var live)">
+    <executable cmd="ros2 bag play /bag --clock --loop" output="screen"/>
+    <include file="$(var share)/launch/ros2/camera_apriltag_detection.launch.xml">
+      <arg name="name" value="surround_front"/>
+      <arg name="topic" value="/sensor/camera/surround/front"/>
+      <arg name="color_mode" value="rect_color"/>
+      <arg name="use_sim_time" value="true"/>
+    </include>
+    <include file="$(var share)/launch/ros2/camera_apriltag_detection.launch.xml">
+      <arg name="name" value="surround_right"/>
+      <arg name="topic" value="/sensor/camera/surround/right"/>
+      <arg name="color_mode" value="color"/>
+      <arg name="use_sim_time" value="true"/>
+    </include>
+    <include file="$(var share)/launch/ros2/lidar_hole_pattern_detection.launch.xml">
+      <arg name="name" value="vls128"/>
+      <arg name="topic" value="/sensor/lidar/vls128_roof/velodyne_points"/>
+      <arg name="min_x" value="5.0"/>
+      <arg name="max_x" value="20.0"/>
+      <arg name="min_y" value="-10.0"/>
+      <arg name="max_y" value="10.0"/>
+      <arg name="min_z" value="-2.0"/>
+      <arg name="max_z" value="3.0"/>
+      <arg name="use_sim_time" value="true"/>
+    </include>
+    <include file="$(var share)/launch/ros2/radar_doppler_simulator_detection.launch.xml">
+      <arg name="name" value="umrr"/>
+      <arg name="topic" value="/sensor/radar/umrr/detections"/>
+      <arg name="use_sim_time" value="true"/>
+    </include>
+  </group>
+
+  <node pkg="extrinsic_sensor_calib" exec="extrinsic_sensor_calib_node_ros2" name="extrinsic_sensor_calib" namespace="sensor_calib" output="screen">
+    <param name="sensor_config_file" value="$(var share)/config/sensor_config_mucar3.yaml"/>
+    <param name="board_config_file" value="$(var share)/config/board_config.yaml"/>
+    <param from="$(var share)/config/parameter_config_ros2.yaml"/>
+    <param name="use_sim_time" value="$(var live)"/>
+  </node>
+</launch>
